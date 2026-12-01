@@ -3,5 +3,6 @@
   "subtitle": "ROBOTICS FIELD NOTES",
   "repo": "ReverieAurora/Experience",
   "branch": "main",
-  "basePath": "/Experience/"
+  "basePath": "/Experience/",
+  "authUrl": "https://sveltia-cms-auth.reverieaurora.workers.dev"
 }

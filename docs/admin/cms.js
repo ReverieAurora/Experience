@@ -176,7 +176,12 @@
   await CMS.init({
     config: {
       load_config_file: false,
-      backend: { name: 'github', repo: site.repo, branch: site.branch || 'main' },
+      backend: {
+        name: 'github', repo: site.repo, branch: site.branch || 'main',
+        // "使用 GitHub 登录" needs an OAuth helper (Sveltia CMS Authenticator). Until its URL is set
+        // in site.json, only token sign-in is offered so the button that cannot work is hidden.
+        ...(site.authUrl ? { base_url: site.authUrl.replace(/\/$/, '') } : { auth_methods: ['token'] }),
+      },
       site_url: siteUrl,
       display_url: `${siteUrl}/`,
       logo: { src: `${base}assets/img/mark.svg` },
