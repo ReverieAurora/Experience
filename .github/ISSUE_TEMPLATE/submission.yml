@@ -1,0 +1,46 @@
+name: 投稿（没有编辑权限时使用）
+description: 有仓库编辑权限的队员请直接用网站的「编辑后台」。没有权限时可以在这里投稿，由维护者录入。
+title: '[投稿] '
+body:
+  - type: markdown
+    attributes:
+      value: '**投稿会公开。** 请勿填写未公开赛季方案、私有链接、密钥或个人信息。'
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 类型
+      options:
+        - 选型经验
+        - 项目记录
+        - 资料推荐
+    validations:
+      required: true
+  - type: input
+    id: category
+    attributes:
+      label: 分类
+      description: 例如 机械结构、电机选型、控制算法、硬件 IC。
+  - type: input
+    id: title
+    attributes:
+      label: 标题
+    validations:
+      required: true
+  - type: textarea
+    id: body
+    attributes:
+      label: 正文
+      description: 需求与约束、方案与理由、不适用的情况、验证记录。电机选型请写上输出轴持续扭矩、单套体积、单套重量和 Kv。
+      render: markdown
+    validations:
+      required: true
+  - type: dropdown
+    id: evidence
+    attributes:
+      label: 验证程度
+      options:
+        - 整机验证
+        - 台架测试
+        - 仿真或主机测试
+        - 仅设计推导
+        - 未验证

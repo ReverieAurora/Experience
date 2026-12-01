@@ -1,0 +1,21 @@
+/* Preview pane in the editor: approximates the site's article typography. */
+body {
+  margin: 0;
+  padding: 32px 40px;
+  background: #f8f6f1;
+  color: #393d42;
+  font: 16px/1.9 -apple-system, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+}
+h1, h2, h3 { color: #16181b; letter-spacing: -.02em; line-height: 1.35; }
+h1 { font-size: 34px; }
+h2 { margin-top: 2em; padding-top: 1em; border-top: 1px solid rgb(22 24 27 / .1); font-size: 24px; }
+h3 { font-size: 19px; }
+a { color: #8a5d2c; }
+img { max-width: 100%; height: auto; border-radius: 8px; }
+code { padding: .1em .35em; border-radius: 4px; background: rgb(138 93 44 / .09); font: .88em ui-monospace, Consolas, monospace; }
+pre { padding: 14px 16px; border-radius: 8px; background: #efebe3; overflow: auto; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 0; padding-left: 18px; border-left: 2px solid #8a5d2c; color: #16181b; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { padding: 8px 12px; border: 1px solid rgb(22 24 27 / .12); text-align: left; }
+th { background: #efebe3; }

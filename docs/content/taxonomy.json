@@ -1,0 +1,184 @@
+{
+  "categories": [
+    {
+      "id": "mechanical",
+      "name": "机械结构",
+      "group": "机械",
+      "functionLabel": "机构功能",
+      "functions": [
+        {
+          "id": "lift",
+          "name": "升降"
+        },
+        {
+          "id": "grip",
+          "name": "抓取 / 吸取"
+        },
+        {
+          "id": "feed",
+          "name": "输送 / 送料"
+        },
+        {
+          "id": "rotate",
+          "name": "旋转 / 翻转"
+        },
+        {
+          "id": "drive",
+          "name": "底盘 / 行走"
+        },
+        {
+          "id": "other",
+          "name": "其他"
+        }
+      ],
+      "metrics": []
+    },
+    {
+      "id": "motor",
+      "name": "电机选型",
+      "group": "机械",
+      "functionLabel": "驱动用途",
+      "functions": [
+        {
+          "id": "lift",
+          "name": "机构升降"
+        },
+        {
+          "id": "drive",
+          "name": "底盘驱动"
+        },
+        {
+          "id": "rotate",
+          "name": "旋转 / 翻转"
+        },
+        {
+          "id": "grip",
+          "name": "抓取 / 夹持"
+        },
+        {
+          "id": "other",
+          "name": "其他"
+        }
+      ],
+      "metrics": [
+        {
+          "key": "torque",
+          "name": "输出轴持续扭矩",
+          "unit": "N·m",
+          "hint": "所选方案在减速后输出轴上的持续扭矩，不是峰值。",
+          "minimum": 0
+        },
+        {
+          "key": "volume",
+          "name": "单套体积",
+          "unit": "cm³",
+          "hint": "单套电机与减速器的外形包络体积。",
+          "minimum": 0
+        },
+        {
+          "key": "weight",
+          "name": "单套重量",
+          "unit": "g",
+          "hint": "单套电机与减速器的重量。",
+          "minimum": 0
+        },
+        {
+          "key": "kv",
+          "name": "电机 Kv",
+          "unit": "rpm/V",
+          "hint": "所选电机规格书上的标称 Kv。",
+          "minimum": 0
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "name": "控制算法",
+      "group": "控制",
+      "functionLabel": "控制目标",
+      "functions": [
+        {
+          "id": "speed",
+          "name": "速度控制"
+        },
+        {
+          "id": "position",
+          "name": "位置控制"
+        },
+        {
+          "id": "tracking",
+          "name": "轨迹跟踪"
+        },
+        {
+          "id": "estimation",
+          "name": "状态估计"
+        },
+        {
+          "id": "other",
+          "name": "其他"
+        }
+      ],
+      "metrics": []
+    },
+    {
+      "id": "hardware",
+      "name": "硬件 IC",
+      "group": "硬件",
+      "functionLabel": "硬件功能",
+      "functions": [
+        {
+          "id": "buck",
+          "name": "DC-DC 降压"
+        },
+        {
+          "id": "boost",
+          "name": "DC-DC 升压"
+        },
+        {
+          "id": "drive",
+          "name": "电机驱动"
+        },
+        {
+          "id": "interface",
+          "name": "通信接口"
+        },
+        {
+          "id": "sensing",
+          "name": "采样 / 保护"
+        },
+        {
+          "id": "other",
+          "name": "其他"
+        }
+      ],
+      "metrics": []
+    }
+  ],
+  "evidence": [
+    {
+      "id": "vehicle",
+      "name": "整机验证"
+    },
+    {
+      "id": "bench",
+      "name": "台架测试"
+    },
+    {
+      "id": "simulation",
+      "name": "仿真或主机测试"
+    },
+    {
+      "id": "derived",
+      "name": "仅设计推导"
+    },
+    {
+      "id": "none",
+      "name": "未验证"
+    }
+  ],
+  "projectStatus": [
+    "维护中",
+    "可接手",
+    "已归档"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "title": "STM32CubeH7 固件包",
+  "area": "硬件 / 嵌入式",
+  "kind": "官方代码库",
+  "publisher": "STMicroelectronics",
+  "summary": "查找 STM32H7 的 HAL、LL、板级示例与外设驱动代码。",
+  "url": "https://github.com/STMicroelectronics/STM32CubeH7",
+  "date": "2026-11-24T20:00:00.000Z"
+}

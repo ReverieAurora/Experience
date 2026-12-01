@@ -1,0 +1,9 @@
+{
+  "title": "WEBENCH Power Designer",
+  "area": "硬件 / 电源",
+  "kind": "在线设计工具",
+  "publisher": "Texas Instruments",
+  "summary": "根据输入电压、输出电压与负载条件生成电源方案，再比较器件和外围参数。",
+  "url": "https://webench.ti.com/power-designer/",
+  "date": "2026-11-24T21:00:00.000Z"
+}

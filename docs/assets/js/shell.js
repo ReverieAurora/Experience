@@ -1,0 +1,135 @@
+// Header, footer, theme, search mount and ambient motion shared by every page.
+import { $, $$, el, svg, icons, loadSite, readPreference, reducedMotion, savePreference } from './core.js';
+import { initSearch } from './search.js';
+
+const nav = [
+  ['home', './index.html', '总览'],
+  ['experience', './experience.html', '选型经验'],
+  ['projects', './projects.html', '项目记录'],
+  ['resources', './resources.html', '资料推荐'],
+];
+
+function header(page) {
+  const searchButton = el('button', { class: 'icon-btn', type: 'button', 'data-search': '', 'aria-label': '搜索（Ctrl K）' },
+    svg(icons.search), el('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K'));
+  const themeButton = el('button', { class: 'icon-btn theme-btn', type: 'button', 'aria-label': '切换深浅色' }, svg(icons.moon), svg(icons.sun));
+  const write = el('a', { class: 'btn btn-sm write-btn', href: './admin/', 'aria-label': '写经验' }, svg(icons.pen), el('span', {}, '写经验'));
+  return el('div', { class: 'wrap header-inner' },
+    el('a', { class: 'brand', href: './index.html', 'aria-label': '机你太美 · 首页' },
+      el('img', { src: './assets/img/team-logo.svg', width: 486, height: 416, alt: '' }),
+      el('span', {}, el('strong', {}, '机你太美'), el('small', {}, 'Robotics Field Notes'))),
+    el('nav', { class: 'site-nav', 'aria-label': '主要导航' },
+      nav.map(([id, href, label]) => el('a', { href, 'aria-current': id === page || (page === 'record' && id === document.body.dataset.section) ? 'page' : null }, label))),
+    el('div', { class: 'header-actions' }, searchButton, themeButton, write));
+}
+
+function footer() {
+  const repo = el('a', { href: 'https://github.com/', rel: 'noopener' }, 'GitHub 仓库 ↗');
+  loadSite().then((site) => { if (site.repo) repo.href = `https://github.com/${site.repo}`; });
+  return el('div', { class: 'wrap footer-inner' },
+    el('span', { class: 'latin' }, 'Robotics Field Notes'),
+    el('span', {}, '机你太美 · 把赛场经验，留给下一届。'),
+    el('nav', { 'aria-label': '页脚' }, el('a', { href: './admin/' }, '编辑后台'), repo));
+}
+
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $('meta[name="theme-color"]')?.setAttribute('content', theme === 'night' ? '#090b0f' : '#f3f0e9');
+  const button = $('.theme-btn');
+  if (button) {
+    button.setAttribute('aria-pressed', String(theme === 'night'));
+    button.title = theme === 'night' ? '切换到浅色' : '切换到深色';
+  }
+}
+
+function initTheme() {
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  let explicit = ['day', 'night'].includes(readPreference('robotics-field-notes.theme'));
+  setTheme(document.documentElement.dataset.theme);
+  system.addEventListener('change', (event) => { if (!explicit) setTheme(event.matches ? 'night' : 'day'); });
+  const button = $('.theme-btn');
+  button.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'night' ? 'day' : 'night';
+    explicit = true;
+    savePreference('robotics-field-notes.theme', next);
+    if (!document.startViewTransition || reducedMotion.matches) { setTheme(next); return; }
+    const { left, top, width, height } = button.getBoundingClientRect();
+    const x = left + width / 2;
+    const y = top + height / 2;
+    const root = document.documentElement;
+    root.style.setProperty('--theme-origin', `${x}px ${y}px`);
+    root.style.setProperty('--theme-radius', `${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px`);
+    root.classList.add('theme-switching');
+    document.startViewTransition(() => setTheme(next)).finished.finally(() => root.classList.remove('theme-switching'));
+  });
+}
+
+/** Fade elements in as they scroll into view. */
+const revealObserver = 'IntersectionObserver' in window
+  ? new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add('is-visible');
+      revealObserver.unobserve(entry.target);
+    }
+  }, { rootMargin: '0px 0px -8% 0px' })
+  : null;
+
+export function reveal(nodes, step = 0.06) {
+  [...nodes].forEach((node, i) => {
+    if (!revealObserver || reducedMotion.matches) return;
+    node.classList.add('reveal');
+    node.style.setProperty('--delay', `${Math.min(i, 8) * step}s`);
+    revealObserver.observe(node);
+  });
+}
+
+/** Soft spotlight that follows the pointer inside .spot elements. */
+function initSpotlight() {
+  document.addEventListener('pointermove', (event) => {
+    const target = event.target.closest?.('.spot');
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    target.style.setProperty('--mx', `${event.clientX - rect.left}px`);
+    target.style.setProperty('--my', `${event.clientY - rect.top}px`);
+  }, { passive: true });
+}
+
+export function initShell(page) {
+  document.body.dataset.page = page;
+  document.body.prepend(el('div', { class: 'ambient', 'aria-hidden': 'true' }));
+  const headerNode = $('.site-header');
+  headerNode.replaceChildren(header(page));
+  $('.site-footer')?.replaceChildren(footer());
+  initTheme();
+  initSearch();
+  initSpotlight();
+  const onScroll = () => headerNode.classList.toggle('is-scrolled', scrollY > 12);
+  addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+}
+
+/** Grid / list toggle remembered per collection. */
+export function layoutToggle(collection) {
+  const key = `robotics-field-notes.layout.${collection.id}`;
+  const buttons = [
+    el('button', { type: 'button', 'data-view': 'grid', 'aria-label': '网格' }, svg(icons.grid), '网格'),
+    el('button', { type: 'button', 'data-view': 'list', 'aria-label': '列表' }, svg(icons.list), '列表'),
+  ];
+  const apply = (view) => {
+    collection.dataset.layout = view;
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.view === view));
+  };
+  apply(readPreference(key) === 'list' ? 'list' : 'grid');
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      const update = () => apply(button.dataset.view);
+      if (document.startViewTransition && !reducedMotion.matches) document.startViewTransition(update);
+      else update();
+      savePreference(key, button.dataset.view);
+    });
+  }
+  return el('div', { class: 'segmented', role: 'group', 'aria-label': '排列方式' }, buttons);
+}
+
+export { $$ };

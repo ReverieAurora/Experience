@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>选型经验 · 机你太美</title>
+  <meta name="description" content="按机构功能、标签和参数区间查找机器人战队的选型经验。">
+  <meta name="theme-color" content="#f3f0e9">
+  <link rel="icon" href="./assets/img/mark.svg" type="image/svg+xml">
+  <script src="./assets/js/theme-init.js"></script>
+  <link rel="preload" href="./assets/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./assets/css/site.css">
+  <script type="module" src="./assets/js/pages/experience.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="site-header"></header>
+  <main id="main" class="wrap">
+    <header class="page-head page-head-row rise">
+      <div>
+        <p class="kicker" id="scope-kicker"><em>Design Decisions</em> 选型经验</p>
+        <h1 id="page-title">选型经验</h1>
+        <p id="page-lead">按机构功能、标签或参数区间查找，再打开条目核对适用工况和验证程度。</p>
+      </div>
+      <a class="btn btn-quiet" id="write-link" href="./admin/">写一篇经验</a>
+    </header>
+    <div class="browse">
+      <aside class="filters" id="filters" data-open="false" aria-label="筛选条件">
+        <button class="btn btn-quiet btn-sm filters-toggle" type="button" aria-expanded="false" aria-controls="filter-body">筛选条件</button>
+        <div class="filter-body" id="filter-body"></div>
+      </aside>
+      <section aria-labelledby="results-title">
+        <h2 class="sr-only" id="results-title">经验列表</h2>
+        <div class="results-bar">
+          <p class="results-count" id="results-count" aria-live="polite">正在读取…</p>
+          <div class="active-filters" id="active-filters"></div>
+        </div>
+        <div class="entry-list" id="results"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+      </section>
+    </div>
+  </main>
+  <footer class="site-footer"></footer>
+  <noscript><p class="wrap state">浏览档案需要启用 JavaScript。</p></noscript>
+</body>
+</html>

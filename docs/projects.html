@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>项目记录 · 机你太美</title>
+  <meta name="description" content="机器人战队的过往项目索引：简介、可复用部分和项目资料链接。">
+  <meta name="theme-color" content="#f3f0e9">
+  <link rel="icon" href="./assets/img/mark.svg" type="image/svg+xml">
+  <script src="./assets/js/theme-init.js"></script>
+  <link rel="preload" href="./assets/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./assets/css/site.css">
+  <script type="module" src="./assets/js/pages/collection.js"></script>
+</head>
+<body data-collection="projects">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="site-header"></header>
+  <main id="main" class="wrap">
+    <header class="page-head page-head-row rise">
+      <div>
+        <p class="kicker"><em>Project Archive</em> 项目记录</p>
+        <h1>项目记录</h1>
+        <p>从项目卡片找到简介和可复用部分，再去 GitBook 或 GitHub 仓库查看完整资料。</p>
+      </div>
+      <a class="btn btn-quiet" href="./admin/#/collections/projects/new">登记一个项目</a>
+    </header>
+    <div class="toolbar"><div class="chips" id="facets"></div><div id="layout"></div></div>
+    <div class="card-grid" id="cards" data-layout="grid" aria-live="polite"><div class="skeleton" style="height: 240px"></div></div>
+  </main>
+  <footer class="site-footer"></footer>
+  <noscript><p class="wrap state">浏览档案需要启用 JavaScript。</p></noscript>
+</body>
+</html>

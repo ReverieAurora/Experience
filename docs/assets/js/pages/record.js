@@ -1,0 +1,167 @@
+import {
+  $, $$, el, category as findCategory, functionName, evidenceBadge, editUrl, formatDate, loadIndex, loadError,
+  metricText, pad, safeHttps, reducedMotion,
+} from '../core.js';
+import { initShell, reveal } from '../shell.js';
+import { renderMarkdown } from '../markdown.js';
+import { entryRow } from '../entries.js';
+
+initShell('record');
+const article = $('#article');
+const params = new URLSearchParams(location.search);
+const id = params.get('id') || '';
+
+function markSection(section) {
+  for (const link of $$('.site-nav a')) {
+    link.toggleAttribute('aria-current', link.getAttribute('href') === `./${section}.html`);
+    if (link.hasAttribute('aria-current')) link.setAttribute('aria-current', 'page');
+  }
+}
+
+function notFound(message = '编号不存在，或这条记录已被移除。') {
+  document.title = '没有找到这条档案 · 机你太美';
+  article.replaceChildren(el('div', { class: 'state', style: 'padding-top: 120px' },
+    el('strong', {}, '没有找到这条档案'), message, el('br'),
+    el('a', { class: 'btn btn-quiet btn-sm', href: './experience.html', style: 'margin-top: 18px' }, '浏览全部经验')));
+}
+
+async function loadBody(entry) {
+  const response = await fetch(`./${entry.path}`, { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+function tableOfContents(prose) {
+  const headings = $$('h2, h3', prose);
+  if (headings.length < 2) return null;
+  const links = headings.map((heading) => el('a', { href: `#${heading.id}`, class: heading.tagName === 'H3' ? 'sub' : null }, heading.textContent));
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        links.forEach((link) => link.classList.toggle('is-active', link.hash === `#${entry.target.id}`));
+      }
+    }, { rootMargin: '-15% 0px -70% 0px' });
+    headings.forEach((heading) => observer.observe(heading));
+  }
+  return el('div', { class: 'toc-block' }, el('h2', {}, '目录'), el('nav', { class: 'toc', 'aria-label': '文章目录' }, links));
+}
+
+function trackProgress() {
+  const bar = $('.reading-progress');
+  const update = () => {
+    const max = document.documentElement.scrollHeight - innerHeight;
+    bar.style.setProperty('--progress', max > 0 ? Math.min(1, scrollY / max).toFixed(4) : 0);
+  };
+  addEventListener('scroll', update, { passive: true });
+  addEventListener('resize', update, { passive: true });
+  update();
+}
+
+function copyLinkButton() {
+  const button = el('button', { class: 'btn btn-quiet btn-sm', type: 'button' }, '复制链接');
+  button.addEventListener('click', async () => {
+    const url = new URL(location.href);
+    url.searchParams.delete('back');
+    try { await navigator.clipboard.writeText(url.href); button.textContent = '已复制'; }
+    catch { button.textContent = '复制失败'; }
+    setTimeout(() => { button.textContent = '复制链接'; }, 1600);
+  });
+  return button;
+}
+
+function renderExperience(index, entry, data) {
+  const cat = findCategory(index, entry.category);
+  const back = new URLSearchParams(params.get('back') || '');
+  const backUrl = `./experience.html?${back.size ? back : new URLSearchParams({ category: entry.category })}`;
+  markSection('experience');
+  document.title = `${entry.title} · 机你太美`;
+
+  const meta = [
+    el('span', { class: 'latin' }, `No.${pad(entry.no)}`),
+    functionName(index, entry) ? el('span', {}, `${cat.functionLabel}：${functionName(index, entry)}`) : null,
+    evidenceBadge(index, entry),
+    entry.author ? el('span', {}, `作者 ${entry.author}`) : null,
+    entry.date ? el('time', { datetime: entry.date }, formatDate(entry.date)) : null,
+    entry.words ? el('span', {}, `约 ${Math.max(1, Math.round(entry.words / 400))} 分钟读完`) : null,
+  ];
+  const head = el('header', { class: 'article-head rise' },
+    el('nav', { class: 'crumbs', 'aria-label': '位置' },
+      el('a', { href: './experience.html' }, '选型经验'), el('span', { 'aria-hidden': 'true' }, '/'),
+      el('a', { href: `./experience.html?group=${encodeURIComponent(cat.group)}` }, cat.group), el('span', { 'aria-hidden': 'true' }, '/'),
+      el('a', { href: `./experience.html?category=${encodeURIComponent(cat.id)}` }, cat.name)),
+    el('h1', {}, entry.title),
+    entry.summary ? el('p', { class: 'lead' }, entry.summary) : null,
+    el('div', { class: 'meta-row' }, meta));
+
+  const specs = (cat.metrics || []).filter((metric) => typeof entry.metrics?.[metric.key] === 'number')
+    .map((metric) => el('div', {}, el('dt', {}, metric.name), el('dd', {}, el('span', { class: 'num' }, metricText(entry.metrics[metric.key])), el('small', {}, metric.unit))));
+
+  const prose = el('div', { class: 'prose' });
+  if (data.body?.trim()) prose.append(renderMarkdown(data.body));
+  else prose.append(el('p', { class: 'empty' }, '这篇经验还没有正文。'));
+
+  const links = (data.links || []).map((link) => ({ label: link.label || link.url, href: safeHttps(link.url) })).filter((link) => link.href);
+  const related = index.experience
+    .filter((other) => other.id !== entry.id && other.category === entry.category)
+    .map((other) => ({ other, score: other.tags.filter((tag) => entry.tags.includes(tag)).length + (other.function === entry.function ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score).slice(0, 3).map(({ other }) => entryRow(index, other, { showCategory: false }));
+
+  const foot = el('div', { class: 'article-foot' },
+    entry.tags.length ? el('div', { class: 'chips' }, entry.tags.map((tag) => el('a', { class: 'chip', href: `./experience.html?category=${encodeURIComponent(cat.id)}&tag=${encodeURIComponent(tag)}` }, `#${tag}`))) : null,
+    links.length ? el('div', {}, el('h2', { class: 'kicker', style: 'margin-bottom: 12px' }, '相关链接'),
+      el('div', { class: 'link-list' }, links.map((link) => el('a', { href: link.href, target: '_blank', rel: 'noopener' }, el('span', {}, link.label), el('span', { 'aria-hidden': 'true' }, '↗'))))) : null);
+
+  const aside = el('aside', { class: 'article-aside', 'aria-label': '文章工具' },
+    tableOfContents(prose),
+    el('div', { class: 'aside-actions' },
+      el('a', { class: 'btn btn-quiet btn-sm', href: backUrl }, '← 返回列表'),
+      el('a', { class: 'btn btn-quiet btn-sm', href: editUrl(entry) }, '编辑这篇'),
+      copyLinkButton()));
+
+  article.replaceChildren(head, el('div', { class: 'article-wrap' },
+    el('div', {}, specs.length ? el('dl', { class: 'specs' }, specs) : null, prose, foot,
+      related.length ? el('section', { class: 'related' }, el('h2', {}, `更多${cat.name}经验`), el('div', { class: 'entry-list' }, related)) : null),
+    aside));
+  reveal([prose, foot, ...related]);
+}
+
+function renderProject(index, entry, data) {
+  markSection('projects');
+  document.title = `${entry.title} · 机你太美`;
+  const links = [];
+  if (entry.docs) links.push(el('a', { class: 'btn btn-sm', href: entry.docs, target: '_blank', rel: 'noopener' }, '项目文档 ↗'));
+  if (entry.repository) links.push(el('a', { class: 'btn btn-quiet btn-sm', href: entry.repository, target: '_blank', rel: 'noopener' }, 'GitHub 仓库 ↗'));
+  const facts = [['赛季', entry.season], ['领域', entry.area], ['状态', entry.status], ['可复用', entry.reuse]]
+    .filter(([, value]) => value).map(([key, value]) => el('div', {}, el('dt', {}, key), el('dd', {}, value)));
+  const prose = el('div', { class: 'prose' });
+  if (data.body?.trim()) prose.append(renderMarkdown(data.body));
+  article.replaceChildren(
+    el('header', { class: 'article-head rise' },
+      el('nav', { class: 'crumbs', 'aria-label': '位置' }, el('a', { href: './projects.html' }, '项目记录')),
+      el('h1', {}, entry.title),
+      el('p', { class: 'lead' }, entry.summary),
+      el('div', { class: 'meta-row' }, entry.sample ? el('span', { class: 'badge', 'data-level': 'sample' }, '示例') : null,
+        entry.date ? el('time', { datetime: entry.date }, formatDate(entry.date)) : null, ...links)),
+    el('div', { class: 'article-wrap' },
+      el('div', {}, facts.length ? el('dl', { class: 'specs' }, facts) : null, prose,
+        el('div', { class: 'article-foot' }, entry.tags.length ? el('div', { class: 'chips' }, entry.tags.map((tag) => el('span', { class: 'tag' }, tag))) : null)),
+      el('aside', { class: 'article-aside', 'aria-label': '工具' }, tableOfContents(prose), el('div', { class: 'aside-actions' },
+        el('a', { class: 'btn btn-quiet btn-sm', href: './projects.html' }, '← 返回项目'),
+        el('a', { class: 'btn btn-quiet btn-sm', href: editUrl(entry) }, '编辑项目'), copyLinkButton()))));
+}
+
+try {
+  const index = await loadIndex();
+  const entry = index.byId.get(id);
+  if (!entry) notFound();
+  else {
+    const data = await loadBody(entry);
+    if (entry.category) renderExperience(index, entry, data);
+    else renderProject(index, entry, data);
+    trackProgress();
+    if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  }
+} catch {
+  notFound(loadError);
+}
