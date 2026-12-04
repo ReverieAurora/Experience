@@ -191,6 +191,7 @@ export async function buildIndex() {
       kind: text(data.kind),
       publisher: text(data.publisher),
       summary: text(data.summary),
+      tags: list(data.tags),
       url,
       date: date(data.date),
     });

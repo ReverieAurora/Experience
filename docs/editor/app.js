@@ -345,7 +345,7 @@ function openNew(cat) {
     entry = { title: '', summary: '', season: '', area: '', status: '\u7ef4\u62a4\u4e2d', reuse: '', tags: [], docs: '', repository: '', date: dateLocal() };
   } else {
     filePath = `docs/content/resources/${id}.json`;
-    entry = { title: '', area: '', kind: '', publisher: '', summary: '', url: '', date: dateLocal() };
+    entry = { title: '', area: '', kind: '', publisher: '', summary: '', url: '', tags: [], date: dateLocal() };
   }
   navigate({ view: 'edit', filePath, fileSha: null, entry, dirty: true });
 }
@@ -499,6 +499,7 @@ function viewEdit() {
         field('出版方 / 来源', input_({ maxlength: '80' }, e.publisher, (v) => { e.publisher = v; })),
         field('日期', input_({ type: 'date', style: 'max-width:180px' }, (e.date || '').slice(0, 10), (v) => { e.date = v ? new Date(v).toISOString() : ''; }))),
       field('URL', input_({ type: 'url', placeholder: 'https://', maxlength: '600' }, e.url, (v) => { e.url = v; })),
+      field('标签', tagsEditorSimple(e.tags, (v) => { e.tags = v; state.dirty = true; })),
     );
   }
 

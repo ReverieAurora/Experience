@@ -6,7 +6,7 @@ const kind = document.body.dataset.collection;
 initShell(kind);
 
 const cards = $('#cards');
-cards.id = kind === 'projects' ? 'project-list' : 'resource-list'; // keeps the saved layout key from the old site
+cards.id = kind === 'projects' ? 'project-list' : 'resource-list';
 $('#layout').replaceChildren(layoutToggle(cards));
 
 function projectCard(project) {
@@ -17,12 +17,13 @@ function projectCard(project) {
   return el('article', { class: 'card spot' },
     el('div', { class: 'card-top' },
       el('span', {}, [project.season, project.area].filter(Boolean).join(' · ') || '项目'),
-      el('span', { class: 'chips' }, project.sample ? el('span', { class: 'badge', 'data-level': 'sample' }, '示例') : null,
+      el('span', { class: 'chips' },
+        project.sample ? el('span', { class: 'badge', 'data-level': 'sample' }, '示例') : null,
         project.status ? el('span', { class: 'badge', 'data-level': project.status === '可接手' ? 'bench' : '' }, project.status) : null)),
     el('h3', {}, el('a', { href: recordUrl(project.id) }, project.title)),
     el('p', { class: 'summary' }, project.summary),
     project.reuse ? el('p', { class: 'note' }, el('b', {}, '可复用：'), project.reuse) : null,
-    project.tags.length ? el('div', { class: 'chips' }, project.tags.map((tag) => el('span', { class: 'tag' }, tag))) : null,
+    (project.tags || []).length ? el('div', { class: 'chips' }, (project.tags || []).map((tag) => el('span', { class: 'tag' }, tag))) : null,
     el('div', { class: 'card-links' }, links));
 }
 
@@ -32,36 +33,98 @@ function resourceCard(resource) {
     el('h3', {}, el('a', { href: resource.url, target: '_blank', rel: 'noopener' }, resource.title)),
     resource.publisher ? el('p', { class: 'note' }, resource.publisher) : null,
     el('p', { class: 'summary' }, resource.summary),
+    (resource.tags || []).length ? el('div', { class: 'chips' }, (resource.tags || []).map((tag) => el('span', { class: 'tag' }, tag))) : null,
     el('div', { class: 'card-links' }, el('span', { class: 'muted' }, `${new URL(resource.url).hostname} ↗`)));
 }
+
+const lower = (s) => String(s || '').toLowerCase();
 
 try {
   const index = await loadIndex();
   const items = index[kind];
-  const facet = kind === 'projects' ? (item) => item.status : (item) => item.area.split('/')[0].trim();
-  const values = [...new Set(items.map(facet).filter(Boolean))];
-  const params = new URLSearchParams(location.search);
-  let active = values.includes(params.get('filter')) ? params.get('filter') : '';
 
-  const chips = [['', '全部'], ...values.map((value) => [value, value])].map(([value, label]) => {
-    const count = value ? items.filter((item) => facet(item) === value).length : items.length;
-    const chip = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(active === value) }, label, el('span', { class: 'count' }, count));
-    chip.addEventListener('click', () => {
-      active = value;
-      for (const other of $('#facets').children) other.setAttribute('aria-pressed', String(other === chip));
-      history.replaceState(null, '', value ? `?filter=${encodeURIComponent(value)}` : location.pathname);
-      draw();
+  // ── Facet (status for projects, area for resources) ──────────────────────
+  const facet = kind === 'projects' ? (item) => item.status : (item) => item.area.split('/')[0].trim();
+  const facetValues = [...new Set(items.map(facet).filter(Boolean))];
+  const params = new URLSearchParams(location.search);
+  let activeFacet = facetValues.includes(params.get('filter')) ? params.get('filter') : '';
+
+  // ── Tag filter ────────────────────────────────────────────────────────────
+  // Collect all tags that appear in the current facet scope
+  const allTags = () => {
+    const scoped = activeFacet ? items.filter((item) => facet(item) === activeFacet) : items;
+    const counts = new Map();
+    for (const item of scoped) for (const tag of (item.tags || [])) {
+      const k = lower(tag);
+      counts.set(k, { label: tag, count: (counts.get(k)?.count || 0) + 1 });
+    }
+    return [...counts.entries()].sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]));
+  };
+
+  let activeTags = new Set(
+    params.getAll('tag').map(lower).filter(Boolean),
+  );
+
+  const facetsEl = $('#facets');
+  const tagsEl = document.getElementById('tag-facets');
+
+  function pushUrl() {
+    const p = new URLSearchParams();
+    if (activeFacet) p.set('filter', activeFacet);
+    for (const t of activeTags) p.append('tag', t);
+    history.replaceState(null, '', p.size ? `?${p}` : location.pathname);
+  }
+
+  function renderFacets() {
+    const chips = [['', '全部'], ...facetValues.map((v) => [v, v])].map(([value, label]) => {
+      const count = value ? items.filter((item) => facet(item) === value).length : items.length;
+      const chip = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(activeFacet === value) }, label, el('span', { class: 'count' }, count));
+      chip.addEventListener('click', () => {
+        activeFacet = value;
+        activeTags.clear();
+        pushUrl();
+        renderFacets();
+        renderTagFacets();
+        draw();
+      });
+      return chip;
     });
-    return chip;
-  });
-  if (values.length > 1) $('#facets').replaceChildren(...chips);
+    if (facetValues.length > 1) facetsEl.replaceChildren(...chips);
+  }
+
+  function renderTagFacets() {
+    if (!tagsEl) return;
+    const tags = allTags();
+    if (!tags.length) { tagsEl.replaceChildren(); return; }
+    const chips = tags.map(([key, { label, count }]) => {
+      const active = activeTags.has(key);
+      const chip = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(active) },
+        label, el('span', { class: 'count' }, count));
+      chip.addEventListener('click', () => {
+        if (activeTags.has(key)) activeTags.delete(key); else activeTags.add(key);
+        pushUrl();
+        renderTagFacets();
+        draw();
+      });
+      return chip;
+    });
+    tagsEl.replaceChildren(...chips);
+  }
 
   function draw() {
-    const list = items.filter((item) => !active || facet(item) === active);
+    let list = activeFacet ? items.filter((item) => facet(item) === activeFacet) : items;
+    if (activeTags.size) {
+      list = list.filter((item) =>
+        [...activeTags].every((tag) => (item.tags || []).some((t) => lower(t) === tag)));
+    }
     const nodes = list.map(kind === 'projects' ? projectCard : resourceCard);
-    cards.replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'state' }, el('strong', {}, kind === 'projects' ? '还没有项目记录' : '还没有推荐资料'), '可以在编辑后台添加。')]));
+    const empty = kind === 'projects' ? '还没有项目记录' : '还没有推荐资料';
+    cards.replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'state' }, el('strong', {}, empty), '可以在编辑后台添加。')]));
     reveal(nodes, 0.05);
   }
+
+  renderFacets();
+  renderTagFacets();
   draw();
 } catch {
   cards.replaceChildren(el('p', { class: 'state' }, loadError));
