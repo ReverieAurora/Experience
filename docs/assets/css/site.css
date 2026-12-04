@@ -676,7 +676,7 @@ body[data-page="home"] .site-header:not(.is-scrolled) { position: fixed; inset: 
 @media (max-width: 900px) {
   .hero-grid { grid-template-columns: 1fr; }
   .hero-mark { left: -22vw; top: 62%; width: 112vw; }
-  .hero-art { order: -1; width: min(92%, 560px); margin-inline: auto; }
+  .hero-art { width: min(92%, 560px); margin-inline: auto; }
   .hero h1 { margin: 20px 0; }
   .browse { grid-template-columns: 1fr; }
   .filters { position: static; max-height: none; overflow: visible; padding: 0; }
@@ -713,7 +713,7 @@ body[data-page="home"] .site-header:not(.is-scrolled) { position: fixed; inset: 
   .site-footer { padding-bottom: 84px; }
   /* hero 不再强制整屏，正文自然流动，避免底部提示遮挡内容 */
   .hero { min-height: 0; padding-top: calc(var(--header-h) + 18px); }
-  .hero-art { order: -1; width: min(100%, 560px); margin-inline: auto; }
+  .hero-art { width: min(100%, 560px); margin-inline: auto; }
   .hero-watermark { display: none; }
   .hero-foot { display: none; }
   .tiles { grid-template-columns: 1fr; }
