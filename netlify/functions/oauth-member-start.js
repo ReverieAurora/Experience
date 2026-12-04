@@ -10,7 +10,7 @@ export default async function handler(event) {
   const next = safeNext(q.next, '/');
   // Self-contained state: sealed with the session secret, expires in 10 minutes.
   const state = await seal(
-    { flow: 'member', next, exp: Date.now() + 10 * 60_000 },
+    { flow: 'member', next, e: Date.now() + 10 * 60_000 },
     config.sessionSecret,
   );
 

@@ -9,7 +9,7 @@ export default async function handler(event) {
   const q = getQuery(event);
   const next = safeNext(q.next, '/admin/');
   const state = await seal(
-    { flow: 'admin', next, exp: Date.now() + 10 * 60_000 },
+    { flow: 'admin', next, e: Date.now() + 10 * 60_000 },
     config.sessionSecret,
   );
 

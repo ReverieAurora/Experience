@@ -23,7 +23,7 @@ export default async function handler(event) {
   }
 
   const state = await seal(
-    { flow: 'editor', exp: Date.now() + 10 * 60_000 },
+    { flow: 'editor', e: Date.now() + 10 * 60_000 },
     config.sessionSecret,
   );
 
