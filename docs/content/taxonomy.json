@@ -114,7 +114,7 @@
     },
     {
       "id": "hardware",
-      "name": "硬件 IC",
+      "name": "硬件",
       "group": "硬件",
       "functionLabel": "硬件功能",
       "functions": [
