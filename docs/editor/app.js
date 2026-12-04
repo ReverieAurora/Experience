@@ -35,7 +35,11 @@ async function ghWriteFile(repoPath, content, sha, message) {
     method: 'PUT', headers: { ...ghH(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.message || `GitHub ${r.status}`); }
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    if (r.status === 409) throw new Error('文件已被他人修改，请复制你的内容后刷新页面重试。');
+    throw new Error(e.message || `GitHub ${r.status}`);
+  }
   return r.json();
 }
 
