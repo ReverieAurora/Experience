@@ -11,6 +11,8 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # GitHub 用户名不是密钥，取消 secrets scan 对这两个变量的检查
+  SECRETS_SCAN_OMIT_KEYS = "ADMIN_GITHUB_USERS,MEMBER_GITHUB_USERS"
 
 # ── Functions ────────────────────────────────────────────────────────────────
 # ESM support for all functions
