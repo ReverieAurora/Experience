@@ -4,6 +4,28 @@ import { entryRow } from '../entries.js';
 
 initShell('home');
 
+// Inline the inscription SVG so page-level CSS (deep-colour filter, etc.) applies directly.
+// Falls back to the <object> already in the HTML if fetch or parse fails.
+(async () => {
+  const figure = document.querySelector('.hero-art');
+  const object = figure?.querySelector('object');
+  if (!object) return;
+  try {
+    const res = await fetch('./assets/img/inscription.node.js', { credentials: 'omit' });
+    if (!res.ok) return;
+    const txt = await res.text();
+    const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
+    const svg = doc.documentElement;
+    if (!svg || svg.querySelector('parsererror')) return;
+    // Let CSS size it; intrinsic aspect ratio comes from viewBox.
+    svg.removeAttribute('width');
+    svg.removeAttribute('height');
+    svg.setAttribute('aria-hidden', 'true'); // figure already has figcaption
+    document.adoptNode(svg);
+    object.replaceWith(svg);
+  } catch { /* keep <object> */ }
+})();
+
 // Hero light follows the pointer with easing.
 const hero = $('.hero');
 if (!reducedMotion.matches && matchMedia('(pointer: fine)').matches) {

@@ -9,11 +9,11 @@ document.write(`<?xml version="1.0" encoding="UTF-8"?>
     @media (prefers-reduced-motion: no-preference) {
       #ink-outlines { mask: url(#ink-reveal); }
       #ink-reveal use {
-        stroke-dasharray: 1 1;
-        stroke-dashoffset: 1;
+        stroke-dasharray: 3000 3000;
+        stroke-dashoffset: 3000;
         animation: draw-ink 320ms ease-out var(--ink-delay) forwards;
       }
-      #ink-reveal rect { animation: finish-ink 440ms ease-out 1750ms both; }
+      #ink-reveal rect { animation: finish-ink 440ms ease-out 2300ms both; }
     }
     @keyframes draw-ink { to { stroke-dashoffset: 0; } }
     @keyframes finish-ink { from { opacity: 0; } to { opacity: 1; } }
