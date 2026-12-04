@@ -132,19 +132,28 @@ function destroyVditor() {
 }
 
 async function mountVditor(containerId, value, onChange) {
+  const BASE = '/editor/vendor/vditor';
   if (!document.getElementById('vditor-css')) {
     const lk = document.createElement('link');
     lk.id = 'vditor-css'; lk.rel = 'stylesheet';
-    lk.href = 'https://cdn.jsdelivr.net/npm/vditor@3/dist/index.css';
+    lk.href = `${BASE}/index.css`;
     document.head.appendChild(lk);
   }
-  const { default: Vditor } = await import('https://cdn.jsdelivr.net/npm/vditor@3/dist/index.esm.js');
+  // Vditor v3 ships as UMD — load via script tag, then use window.Vditor.
+  const Vditor = await new Promise((resolve, reject) => {
+    if (window.Vditor) return resolve(window.Vditor);
+    const s = document.createElement('script');
+    s.src = `${BASE}/index.min.js`;
+    s.onload = () => (window.Vditor ? resolve(window.Vditor) : reject(new Error('Vditor 未加载（window.Vditor 缺失）')));
+    s.onerror = () => reject(new Error('Vditor 脚本加载失败'));
+    document.head.appendChild(s);
+  });
   _vditor = new Vditor(containerId, {
     value: value || '',
     mode: 'ir',
     lang: 'zh_CN',
     theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'classic',
-    cdn: 'https://cdn.jsdelivr.net/npm/vditor@3',
+    cdn: BASE,
     minHeight: 460,
     toolbar: ['headings', 'bold', 'italic', 'strike', '|',
               'code', 'inline-code', '|', 'table', 'link', '|',
@@ -172,61 +181,80 @@ async function uploadImage(file) {
   return `../media/${path.split('/').pop()}`;
 }
 
-// ── Tags editor ───────────────────────────────────────────────────────────────
+// ── Tags editor ──────────────────────────────────────────────────────────────────────────────
 
-function tagsEditorRich(tags, onChange) {
-  let items = JSON.parse(JSON.stringify(tags || []));
+// Unified tag editor.
+// allowRange=true: tags can be "upgraded" to range tags (name + value + unit).
+// Tags are stored as:
+//   plain:  { type: 'tag', name }   or just the string name (legacy)
+//   range:  { type: 'range', name, value, unit }
+function tagsEditor(tags, onChange, { allowRange = false } = {}) {
+  // Normalise incoming data
+  let items = (tags || []).map((t) => typeof t === 'string' ? { type: 'tag', name: t } : { ...t, type: t.type || 'tag' });
+
+  const wrap = el('div', { class: 'ed-tag-wrap' });
 
   function rebuild() {
-    const nameIn = el('input', { class: 'input', placeholder: '标签名', style: 'width:100px;height:28px;font-size:12px' });
-    const typeIn = el('select', { style: 'height:28px;font-size:12px;border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 4px;background:var(--bg);color:var(--ink)' },
-      el('option', { value: 'tag' }, '普通'), el('option', { value: 'range' }, '数值'));
-    const addBtn = el('button', { class: 'btn btn-sm', type: 'button' }, '添加');
-    addBtn.addEventListener('click', () => {
-      const name = nameIn.value.trim(); if (!name) return;
-      items.push(typeIn.value === 'range'
-        ? { type: 'range', name, value: null, unit: '' }
-        : { type: 'tag', name });
-      onChange(items); nameIn.value = ''; nameIn.focus(); wrap.replaceChildren(rebuild());
-    });
     const chips = items.map((tag, i) => {
-      const rm = el('button', { type: 'button', style: 'display:grid;place-items:center;width:20px;height:20px;border:0;border-radius:50%;background:transparent;color:var(--faint);cursor:pointer;font-size:14px' }, '\xd7');
-      rm.addEventListener('click', () => { items.splice(i, 1); onChange(items); wrap.replaceChildren(rebuild()); });
+      const rm = el('button', { type: 'button', class: 'ed-tag-rm', 'aria-label': '\u5220\u9664\u6807\u7b7e ' + tag.name }, '\u00d7');
+      rm.addEventListener('click', () => { items.splice(i, 1); commit(); rebuild(); });
+
       if (tag.type === 'range') {
-        const val = el('input', { type: 'number', placeholder: '值', value: tag.value ?? '', style: 'width:52px;height:22px;padding:0 6px;border:1px solid var(--line);border-radius:999px;background:var(--bg);font-size:12px;text-align:center' });
-        val.addEventListener('input', () => { tag.value = val.value === '' ? null : Number(val.value); onChange(items); });
-        const unit = el('input', { placeholder: '单位', value: tag.unit || '', style: 'width:44px;height:22px;padding:0 4px;border:1px solid var(--line);border-radius:999px;background:var(--bg);font-size:12px;text-align:center' });
-        unit.addEventListener('input', () => { tag.unit = unit.value; onChange(items); });
-        return el('span', { class: 'ed-tag range' }, tag.name, val, unit, rm);
+        const valIn = el('input', { type: 'number', class: 'ed-tag-val', placeholder: '\u503c', value: tag.value ?? '', 'aria-label': '\u6570\u503c' });
+        valIn.addEventListener('input', () => { tag.value = valIn.value === '' ? null : Number(valIn.value); commit(); });
+        const unitIn = el('input', { class: 'ed-tag-unit', placeholder: '\u5355\u4f4d', value: tag.unit || '', 'aria-label': '\u5355\u4f4d' });
+        unitIn.addEventListener('input', () => { tag.unit = unitIn.value; commit(); });
+        return el('span', { class: 'ed-tag range' }, el('span', { class: 'ed-tag-name' }, tag.name), valIn, unitIn, rm);
       }
-      return el('span', { class: 'ed-tag' }, tag.name, rm);
+
+      const chip = el('span', { class: 'ed-tag' }, el('span', { class: 'ed-tag-name' }, tag.name), rm);
+      if (allowRange) {
+        const upgrade = el('button', { type: 'button', class: 'ed-tag-upgrade', title: '\u8f6c\u4e3a\u6570\u503c\u6807\u7b7e' }, '#');
+        upgrade.addEventListener('click', () => { tag.type = 'range'; tag.value = null; tag.unit = ''; commit(); rebuild(); });
+        chip.insertBefore(upgrade, rm);
+      }
+      return chip;
     });
-    return el('div', { class: 'ed-tags' }, ...chips, el('span', { class: 'ed-tag-add' }, nameIn, typeIn, addBtn));
+
+    // Input row
+    const inp = el('input', { class: 'ed-tag-input', placeholder: '\u8f93\u5165\u6807\u7b7e\u540d\u56de\u8f66\u6dfb\u52a0', 'aria-label': '\u65b0\u6807\u7b7e' });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ',') {
+        e.preventDefault();
+        const name = inp.value.trim().replace(/,$/, '');
+        if (!name) return;
+        if (!items.some((t) => t.name.toLowerCase() === name.toLowerCase())) {
+          items.push({ type: 'tag', name });
+          commit();
+        }
+        inp.value = '';
+        rebuild();
+      } else if (e.key === 'Backspace' && !inp.value && items.length) {
+        items.pop();
+        commit();
+        rebuild();
+      }
+    });
+    wrap.replaceChildren(...chips, inp);
+    // Auto-focus input after rebuild only if something in wrap was focused
   }
 
-  const wrap = el('div', {}, rebuild());
+  function commit() {
+    // Serialise: plain tags without value/unit as strings, range tags as objects
+    onChange(items.map((t) => {
+      if (t.type === 'range') return { type: 'range', name: t.name, value: t.value, unit: t.unit || '' };
+      return t.name; // plain string keeps backward compat
+    }));
+    state.dirty = true;
+  }
+
+  rebuild();
   return wrap;
 }
 
-function tagsEditorSimple(tags, onChange) {
-  let items = [...(tags || [])];
-  const rebuild = () => {
-    const inp = el('input', { class: 'input', placeholder: '标签，回车添加', style: 'flex:1;min-width:120px' });
-    inp.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return; e.preventDefault();
-      const name = inp.value.trim(); if (!name || items.includes(name)) return;
-      items.push(name); onChange(items); wrap.replaceChildren(rebuild());
-    });
-    const chips = items.map((name, i) => {
-      const rm = el('button', { type: 'button', style: 'display:grid;place-items:center;width:20px;height:20px;border:0;border-radius:50%;background:transparent;color:var(--faint);cursor:pointer;font-size:14px' }, '\xd7');
-      rm.addEventListener('click', () => { items.splice(i, 1); onChange(items); wrap.replaceChildren(rebuild()); });
-      return el('span', { class: 'ed-tag' }, name, rm);
-    });
-    return el('div', { class: 'ed-tags' }, ...chips, el('div', { style: 'display:flex;align-items:center' }, inp));
-  };
-  const wrap = el('div', {}, rebuild());
-  return wrap;
-}
+// Back-compat shims
+function tagsEditorRich(tags, onChange) { return tagsEditor(tags, onChange, { allowRange: true }); }
+function tagsEditorSimple(tags, onChange) { return tagsEditor(tags, onChange, { allowRange: false }); }
 
 // ── Links editor ──────────────────────────────────────────────────────────────
 
@@ -253,20 +281,39 @@ function linksEditor(links, onChange) {
 
 // ── File list ─────────────────────────────────────────────────────────────────
 
-async function loadFiles() {
-  const tree = await ghTree();
-  state.files = tree.filter((n) => n.path.startsWith('docs/content/')).map((n) => n.path);
+// Load list metadata from the built index (fast, no per-file GitHub reads).
+// state.index mirrors /data/index.json: { experience: [], projects: [], resources: [] }
+async function loadIndexMeta() {
+  const res = await fetch('/data/index.json', { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`\u7d22\u5f15\u8bfb\u53d6\u5931\u8d25 (HTTP ${res.status})`);
+  const index = await res.json();
+  state.index = index;
+  // Derive file paths from index entries (id + path)
+  const files = new Set();
+  for (const section of ['experience', 'projects', 'resources']) {
+    for (const item of index[section] || []) {
+      if (item.path) files.add('docs/' + item.path);
+    }
+  }
+  state.files = [...files];
+  state._metaById = new Map();
+  for (const section of ['experience', 'projects', 'resources']) {
+    for (const item of index[section] || []) {
+      state._metaById.set(item.id, item);
+    }
+  }
 }
 
 function viewList() {
   const cats = state.taxonomy?.categories || [];
-  const expFiles = state.files.filter((p) => p.includes('/content/experience/'));
-  const projFiles = state.files.filter((p) => p.includes('/content/projects/'));
-  const resFiles = state.files.filter((p) => p.includes('/content/resources/'));
+  const idx = state.index || {};
+  const expItems = idx.experience || [];
+  const projItems = idx.projects || [];
+  const resItems = idx.resources || [];
 
   const tabs = ['experience', 'projects', 'resources'];
-  const tabLabels = { experience: '选型经验', projects: '项目记录', resources: '资料推荐' };
-  const tabCounts = { experience: expFiles.length, projects: projFiles.length, resources: resFiles.length };
+  const tabLabels = { experience: '\u9009\u578b\u7ecf\u9a8c', projects: '\u9879\u76ee\u8bb0\u5f55', resources: '\u8d44\u6599\u63a8\u8350' };
+  const tabCounts = { experience: expItems.length, projects: projItems.length, resources: resItems.length };
 
   const nav = el('div', { class: 'ed-nav', style: 'flex-direction:row;flex-wrap:wrap;gap:6px;margin-bottom:24px' },
     ...tabs.map((t) => {
@@ -280,23 +327,23 @@ function viewList() {
   if (state.category === 'experience') {
     const groups = [];
     for (const cat of cats) {
-      const catFiles = expFiles.filter((p) => p.includes(`/experience/${cat.id}/`));
+      const catItems = expItems.filter((item) => item.category === cat.id);
       const header = el('p', { style: 'margin:0 0 10px;color:var(--muted);font-size:12px;letter-spacing:.1em;text-transform:uppercase' },
-        `${cat.group} · ${cat.name}`);
+        `${cat.group} \u00b7 ${cat.name}`);
       const addBtn = el('button', { class: 'btn btn-quiet btn-sm', type: 'button', style: 'margin-top:8px' }, '\uff0b \u65b0\u5efa');
       addBtn.addEventListener('click', () => openNew(cat));
       groups.push(el('div', { style: 'margin-bottom:28px' },
         header,
-        catFiles.length ? el('div', { class: 'ed-list' }, ...catFiles.map((p) => fileItem(p))) : el('div', { class: 'ed-empty', style: 'padding:20px;font-size:13px' }, '\u6682\u65e0\u5185\u5bb9'),
+        catItems.length ? el('div', { class: 'ed-list' }, ...catItems.map((item) => entryItem(item))) : el('div', { class: 'ed-empty', style: 'padding:20px;font-size:13px' }, '\u6682\u65e0\u5185\u5bb9'),
         addBtn));
     }
     content = el('div', {}, ...groups);
   } else {
-    const files = state.category === 'projects' ? projFiles : resFiles;
+    const items = state.category === 'projects' ? projItems : resItems;
     const addBtn = el('button', { class: 'btn btn-quiet btn-sm', type: 'button', style: 'margin-top:14px' }, '\uff0b \u65b0\u5efa');
     addBtn.addEventListener('click', () => openNew(null));
     content = el('div', {},
-      files.length ? el('div', { class: 'ed-list' }, ...files.map((p) => fileItem(p))) : el('div', { class: 'ed-empty' }, '\u6682\u65e0\u5185\u5bb9'),
+      items.length ? el('div', { class: 'ed-list' }, ...items.map((item) => entryItem(item))) : el('div', { class: 'ed-empty' }, '\u6682\u65e0\u5185\u5bb9'),
       addBtn);
   }
 
@@ -308,21 +355,20 @@ function viewList() {
     nav, content);
 }
 
-function fileItem(path) {
-  const name = path.split('/').pop().replace('.json', '');
-  const h3 = el('h3', {}, '\u8f7d\u5165\u4e2d\u2026');
-  const desc = el('p', {}, path.split('/').slice(-2).join(' / '));
+// List row rendered from preloaded index metadata — no network call.
+function entryItem(item) {
+  const path = 'docs/' + (item.path || '');
+  const name = item.id || path.split('/').pop().replace('.json', '');
+  const cat = catById(item.category);
+  const desc = item.summary || (cat ? `${cat.name} \u00b7 ${(cat.functions || []).find((f) => f.id === item.function)?.name || ''}` : '');
   const meta = el('span', { class: 'meta' });
-  const a = el('a', { href: '#', class: 'ed-item' }, el('span', { class: 'no' }, name.slice(-3)), el('div', {}, h3, desc), meta);
+  if (item.pinned) meta.append(el('span', { class: 'pinned' }, '\u7f6e\u9876'));
+  meta.append(el('span', {}, item.date ? item.date.slice(0, 10) : ''));
+  const a = el('a', { href: '#', class: 'ed-item' },
+    el('span', { class: 'no' }, String(item.no || name.slice(-3))),
+    el('div', {}, el('h3', {}, item.title || name), el('p', {}, desc)),
+    meta);
   a.addEventListener('click', (e) => { e.preventDefault(); openFile(path); });
-  ghReadFile(path).then(({ text }) => {
-    const data = JSON.parse(text);
-    h3.textContent = data.title || name;
-    const cat = catById(data.category || path.split('/').slice(-2, -1)[0]);
-    desc.textContent = data.summary || (cat ? `${cat.name} · ${data.function || ''}` : '');
-    if (data.pinned) meta.append(el('span', { class: 'pinned' }, '\u7f6e\u9876'));
-    meta.append(el('span', {}, data.date ? data.date.slice(0, 10) : ''));
-  }).catch(() => { h3.textContent = name; });
   return a;
 }
 
@@ -332,23 +378,84 @@ async function openFile(path) {
   navigate({ view: 'edit', filePath: path, fileSha: sha, entry, dirty: false });
 }
 
+// Template definitions
+const TEMPLATES = {
+  experience: {
+    label: '\u9009\u578b\u7ecf\u9a8c',
+    desc: '\u8bb0\u5f55\u5668\u4ef6\u3001\u65b9\u6848\u9009\u578b\u7684\u5bfc\u56e0\u548c\u9a8c\u8bc1\u7ed3\u679c',
+    icon: '\ud83d\udcdd',
+  },
+  projects: {
+    label: '\u9879\u76ee\u8bb0\u5f55',
+    desc: '\u8bb0\u5f55\u8d5b\u5b63\u3001\u9886\u57df\u3001\u53ef\u590d\u7528\u6a21\u5757\u548c\u5173\u8054\u8d44\u6e90',
+    icon: '\ud83d\udce6',
+  },
+  resource: {
+    label: '\u8d44\u6599\u63a8\u8350',
+    desc: '\u63a8\u8350\u6587\u6863\u3001\u6559\u6750\u3001\u5de5\u5177\u548c\u53c2\u8003\u94fe\u63a5',
+    icon: '\ud83d\udcce',
+  },
+};
+
 function openNew(cat) {
-  const type = state.category;
+  // Show template picker modal
+  const overlay = el('div', { class: 'tpl-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': '\u9009\u62e9\u6a21\u677f' });
+  const modal = el('div', { class: 'tpl-modal' });
+
+  // Pre-select based on sidebar tab
+  const defaultTpl = state.category === 'projects' ? 'projects' : state.category === 'resources' ? 'resource' : 'experience';
+
+  const cards = Object.entries(TEMPLATES).map(([key, tpl]) => {
+    const card = el('button', { class: 'tpl-card' + (key === defaultTpl ? ' is-active' : ''), type: 'button', 'data-tpl': key },
+      el('span', { class: 'tpl-icon' }, tpl.icon),
+      el('span', { class: 'tpl-label' }, tpl.label),
+      el('span', { class: 'tpl-desc' }, tpl.desc));
+    card.addEventListener('click', () => {
+      for (const c of modal.querySelectorAll('.tpl-card')) c.classList.remove('is-active');
+      card.classList.add('is-active');
+    });
+    return card;
+  });
+
+  const confirmBtn = el('button', { class: 'btn', type: 'button' }, '\u521b\u5efa');
+  confirmBtn.addEventListener('click', () => {
+    const active = modal.querySelector('.tpl-card.is-active');
+    const tpl = active?.dataset.tpl || defaultTpl;
+    document.body.removeChild(overlay);
+    createFromTemplate(tpl, cat);
+  });
+  const cancelBtn = el('button', { class: 'btn btn-quiet', type: 'button' }, '\u53d6\u6d88');
+  cancelBtn.addEventListener('click', () => document.body.removeChild(overlay));
+
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) document.body.removeChild(overlay); });
+  document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { document.body.removeChild(overlay); document.removeEventListener('keydown', esc); } }, { once: true });
+
+  modal.replaceChildren(
+    el('h2', { class: 'tpl-title' }, '\u9009\u62e9\u6a21\u677f'),
+    el('div', { class: 'tpl-cards' }, ...cards),
+    el('div', { class: 'tpl-actions' }, cancelBtn, confirmBtn));
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+  modal.querySelector('.tpl-card.is-active')?.focus();
+}
+
+function createFromTemplate(tpl, cat) {
   const id = newId();
   let filePath, entry;
-  if (type === 'experience') {
+  if (tpl === 'experience') {
     const catId = cat?.id || (state.taxonomy?.categories?.[0]?.id ?? 'other');
     filePath = `docs/content/experience/${catId}/${id}.json`;
     entry = { title: '', summary: '', category: catId, function: cat?.functions?.[0]?.id ?? '', tags: [], evidence: 'none', body: '', links: [], author: '', date: dateLocal() };
-  } else if (type === 'projects') {
+  } else if (tpl === 'projects') {
     filePath = `docs/content/projects/${id}.json`;
     entry = { title: '', summary: '', season: '', area: '', status: '\u7ef4\u62a4\u4e2d', reuse: '', tags: [], docs: '', repository: '', date: dateLocal() };
   } else {
     filePath = `docs/content/resources/${id}.json`;
     entry = { title: '', area: '', kind: '', publisher: '', summary: '', url: '', tags: [], date: dateLocal() };
   }
-  navigate({ view: 'edit', filePath, fileSha: null, entry, dirty: true });
+  navigate({ view: 'edit', filePath, fileSha: null, entry, dirty: true, _tpl: tpl });
 }
+
 
 
 // ── Edit form ─────────────────────────────────────────────────────────────────
@@ -381,7 +488,6 @@ function select_(options, val, onChange) {
 function viewEdit() {
   const e = state.entry;
   if (!e) return el('div', {}, '\u65e0\u6570\u636e');
-  const type = contentType(state.filePath);
   const cat = catById(e.category || state.filePath?.split('/').slice(-2, -1)[0]);
   const isSample = !!e.sample;
   const statusEl = el('span', { class: 'ed-status', id: 'save-status' });
@@ -430,7 +536,28 @@ function viewEdit() {
   const delBtn = el('button', { class: 'btn btn-quiet', type: 'button', style: 'color:#c24a3a;margin-left:auto' }, '\u5220\u9664');
   delBtn.addEventListener('click', doDelete);
 
+  // Template override: new entries can switch template
+  const effectiveTpl = state._tpl || contentType(state.filePath);
+  const type = effectiveTpl;
+
+  // Show template switcher for new (unsaved) entries
+  let tplSwitcherEl = null;
+  if (!state.fileSha) {
+    const switcher = el('div', { class: 'tpl-switcher' }, '\u6a21\u677f\uff1a');
+    for (const [key, tpl] of Object.entries(TEMPLATES)) {
+      const btn = el('button', { class: 'tpl-sw-btn' + (key === effectiveTpl ? ' is-active' : ''), type: 'button' }, tpl.label);
+      btn.addEventListener('click', () => {
+        if (key === state._tpl) return;
+        if (state.dirty && !confirm('\u5207\u6362\u6a21\u677f\u4f1a\u91cd\u7f6e\u5f53\u524d\u5185\u5bb9\uff0c\u786e\u5b9a\u5207\u6362\uff1f')) return;
+        createFromTemplate(key, catById(state.entry?.category));
+      });
+      switcher.appendChild(btn);
+    }
+    tplSwitcherEl = el('div', { class: 'ed-panel', style: 'max-width:900px;padding:10px 16px;margin-bottom:8px' }, switcher);
+  }
+
   const header = el('div', { class: 'ed-head' },
+
     backBtn,
     el('h1', {}, state.fileSha ? '\u7f16\u8f91' : '\u65b0\u5efa'),
     el('span', { class: 'spacer' }),
@@ -505,7 +632,7 @@ function viewEdit() {
 
   const form = el('div', { class: 'ed-form' }, ...formFields);
   const panel = el('div', { class: 'ed-panel', style: 'max-width:900px' }, form);
-  const wrap = el('div', {}, header, panel);
+  const wrap = el('div', {}, header, ...(tplSwitcherEl ? [tplSwitcherEl] : []), panel);
 
   if (state.fileSha) {
     const foot = el('div', { class: 'ed-actions', style: 'margin-top:16px;max-width:900px' }, delBtn);
@@ -787,8 +914,16 @@ function render() {
 async function init() {
   const app = document.getElementById('app');
   try {
-    // Load site config (repo info)
-    const site = await fetch('/api/site', { credentials: 'include' }).then((r) => r.json());
+    // Load site config (repo info) — cached 60s in sessionStorage
+    let site = null;
+    try {
+      const cached = JSON.parse(sessionStorage.getItem('rfn.site') || 'null');
+      if (cached && Date.now() - cached.t < 60_000) site = cached.v;
+    } catch {}
+    if (!site) {
+      site = await fetch('/api/site', { credentials: 'include' }).then((r) => r.json());
+      try { sessionStorage.setItem('rfn.site', JSON.stringify({ t: Date.now(), v: site })); } catch {}
+    }
     if (!site.repo) throw new Error('\u65e0\u6cd5\u8bfb\u53d6\u7ad9\u70b9\u914d\u7f6e\u3002');
     _repo = site.repo; _branch = site.branch || 'main';
 
@@ -800,18 +935,32 @@ async function init() {
     }
     state.adminName = me.admin.login;
 
-    // Ensure GitHub write token
+    // Ensure GitHub write token (skip if already in sessionStorage)
     loadToken();
-    await ensureToken();
+    if (_token) {
+      // Quick validity check in background; don't block render
+      ensureToken().catch(() => {});
+    } else {
+      await ensureToken();
+    }
 
-    // Load taxonomy + file tree
-    app.querySelector('.ed-load-msg').textContent = '\u6b63\u5728\u8bfb\u53d6\u5185\u5bb9\u6811\u2026';
-    const [taxoResult, files] = await Promise.all([
-      ghReadFile('docs/content/taxonomy.json').then(({ text }) => JSON.parse(text)),
-      ghTree().then((tree) => tree.filter((n) => n.path.startsWith('docs/content/')).map((n) => n.path)),
+    // Load index + taxonomy in parallel (index.json is static, taxonomy from same build)
+    app.querySelector('.ed-load-msg').textContent = '\u6b63\u5728\u8f7d\u5165\u7d22\u5f15\u2026';
+    const [indexData, taxoResult] = await Promise.all([
+      fetch('/data/index.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`\u7d22\u5f15\u8bfb\u53d6\u5931\u8d25 (HTTP ${r.status})`); return r.json(); }),
+      fetch('/content/taxonomy.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`\u5206\u7c7b\u914d\u7f6e\u8bfb\u53d6\u5931\u8d25 (HTTP ${r.status})`); return r.json(); }),
     ]);
-    state.taxonomy = taxoResult;
-    state.files = files;
+    state.index = indexData;
+    state.taxonomy = indexData.taxonomy || taxoResult;
+
+    // Derive file list from index
+    const files = new Set();
+    for (const section of ['experience', 'projects', 'resources']) {
+      for (const item of indexData[section] || []) {
+        if (item.path) files.add('docs/' + item.path);
+      }
+    }
+    state.files = [...files];
 
     render();
   } catch (err) {
