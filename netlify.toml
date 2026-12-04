@@ -43,7 +43,7 @@
 
 [[redirects]]
   from = "/oauth/member/callback.node.js"
-  to = "/api/oauth/member/callback"
+  to = "/api/oauth/callback"
   status = 301
 
 [[redirects]]
@@ -53,7 +53,7 @@
 
 [[redirects]]
   from = "/oauth/admin/callback.node.js"
-  to = "/api/oauth/admin/callback"
+  to = "/api/oauth/callback"
   status = 301
 
 [[redirects]]
@@ -63,7 +63,7 @@
 
 [[redirects]]
   from = "/oauth/editor/callback.node.js"
-  to = "/api/oauth/editor/callback"
+  to = "/api/oauth/callback"
   status = 301
 
 # ── Headers ──────────────────────────────────────────────────────────────────

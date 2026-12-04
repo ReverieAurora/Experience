@@ -16,7 +16,7 @@ export default async function handler(event) {
 
   const params = new URLSearchParams({
     client_id: config.github.clientId,
-    redirect_uri: `${config.publicUrl}/api/oauth/member/callback`,
+    redirect_uri: `${config.publicUrl}/api/oauth/callback`,
     state,
     allow_signup: 'false',
   });

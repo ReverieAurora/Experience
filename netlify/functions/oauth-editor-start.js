@@ -29,7 +29,7 @@ export default async function handler(event) {
 
   const params = new URLSearchParams({
     client_id: config.github.clientId,
-    redirect_uri: `${config.publicUrl}/api/oauth/editor/callback`,
+    redirect_uri: `${config.publicUrl}/api/oauth/callback`,
     scope: 'repo',
     state,
     allow_signup: 'false',
