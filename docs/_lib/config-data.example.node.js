@@ -6,8 +6,6 @@ module.exports = {
   sessionSecret: 'dev-secret-replace-in-production',
   // 网站完整公开地址（不含末尾斜杠）
   publicUrl: 'http://localhost:3000',
-  // 账号导入密钥（CI/CD 方案 B 用）
-  importSecret: '',
   github: {
     clientId: '',
     clientSecret: '',

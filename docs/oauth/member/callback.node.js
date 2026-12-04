@@ -1,11 +1,8 @@
 // GET /oauth/member/callback.node.js — GitHub OAuth callback for members (and admins).
+// Stateless: identity comes from GitHub, whitelist from config, session is a signed cookie.
 // Sets __Host-fn_session for everyone; also sets __Host-fn_admin when the GitHub user is an admin.
 require('_lib/config.node.js');
 require('_lib/crypto2.node.js');
-require('_lib/users.node.js');
-
-let _db;
-function db() { _db ||= new Database('oauth-state'); return _db; }
 
 function safeNext(val, fallback = '/') {
   const s = String(val || '');
@@ -53,32 +50,6 @@ function revokeToken(token) {
   }).catch(() => {});
 }
 
-/** Find or create the reader account for a GitHub user. Returns the full user object. */
-async function findOrCreateUser(ghLogin, ghName) {
-  // 1. Look up by githubLogin field
-  const existing = await getUserByGithub(ghLogin);
-  if (existing) return existing;
-
-  // 2. Derive a username and create an account
-  const base = usernameFromGithub(ghLogin);
-  let username = base;
-
-  // Handle unlikely username collision (taken by someone without githubLogin)
-  if (await getUser(username)) {
-    username = base.slice(0, 28) + '-gh';
-    if (await getUser(username)) {
-      // Last resort: append 4 hex chars
-      username = base.slice(0, 27) + bytesToB64(randomBytes(2), true).slice(0, 4).toLowerCase();
-    }
-  }
-
-  await createUser(
-    { username, name: ghName || ghLogin, githubLogin: ghLogin, password: null },
-    null, // no password hash needed
-  );
-  return getUser(username);
-}
-
 async function main() {
   await loadConfig();
 
@@ -87,18 +58,12 @@ async function main() {
     return document.write('你在 GitHub 上取消了授权。');
   }
 
-  const urlState = req.query.state;
-  const raw = await db().get(dbKey('state', urlState));
-  if (!raw) {
-    res.status(400);
-    return document.write('登录状态已失效，请重新登录。');
-  }
-  const saved = JSON.parse(raw);
-  if (saved.flow !== 'member' || saved.exp < Date.now()) {
+  // State is self-contained: sealed with the session secret, no KV lookup.
+  const saved = await unseal(String(req.query.state || ''), config.sessionSecret);
+  if (!saved || saved.flow !== 'member' || saved.exp < Date.now()) {
     res.status(400);
     return document.write('登录状态已失效或过期，请重新登录。');
   }
-  db().delete(dbKey('state', urlState));
 
   const token = await exchangeToken(req.query.code);
   const ghUser = await getGithubUser(token);
@@ -111,25 +76,17 @@ async function main() {
   const allowed = config.github.members || [];
   if (!allowed.includes(ghLogin)) {
     res.status(403);
-    return document.write(`<!doctype html><meta charset="utf-8"><title>无法登录</title><p style="font:15px/1.7 sans-serif;max-width:32em;margin:3em auto;padding:0 1em">账号 <b>${ghUser.login}</b> 不在队员名单里。请让管理员在 GitHub 仓库的 MEMBER_GITHUB_USERS 变量里加上你的 GitHub 用户名后重试，或改用分配的账号密码登录。</p><p style="text-align:center"><a href="/login.html">返回登录</a></p>`);
+    return document.write(`<!doctype html><meta charset="utf-8"><title>无法登录</title><p style="font:15px/1.7 sans-serif;max-width:32em;margin:3em auto;padding:0 1em">账号 <b>${ghUser.login}</b> 不在队员名单里。请让管理员在 GitHub 仓库的 MEMBER_GITHUB_USERS 变量里加上你的 GitHub 用户名后重试。</p><p style="text-align:center"><a href="/login.html">返回登录</a></p>`);
   }
-
-  const user = await findOrCreateUser(ghLogin, ghName);
-  if (!user || user.disabled) {
-    res.status(403);
-    return document.write('这个账号已被停用，请联系管理员。');
-  }
-
-  await touchLogin(user.username);
 
   const DAY = 86_400_000;
   const maxAge = config.sessionDays * DAY;
+  // Session payload: GitHub identity directly, no local user record.
   const sessionToken = await seal(
-    { u: user.username, v: user.version, e: Date.now() + maxAge },
+    { gh: ghUser.login, n: ghName, e: Date.now() + maxAge },
     config.sessionSecret,
   );
 
-  // Also grant admin cookie if this GitHub user is an admin
   const isAdmin = config.github.admins.includes(ghLogin);
   const cookies = [hostCookie('__Host-fn_session', sessionToken, maxAge)];
   if (isAdmin) {

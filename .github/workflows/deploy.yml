@@ -5,15 +5,12 @@
 #     SESSION_SECRET         — Cookie 签名密钥（随机 32+ 字节字符串）
 #     OAUTH_CLIENT_ID        — GitHub OAuth App Client ID（Actions 密钥名不能以 GITHUB_ 开头）
 #     OAUTH_CLIENT_SECRET    — GitHub OAuth App Client Secret
-#     IMPORT_SECRET          — 账号导入密钥（方案 B 用）
-#     ACCOUNTS_TOKEN         — 拥有私有账号仓库读权限的 GitHub PAT（方案 B 用）
 #   Variables:
 #     RTH_SITE               — 网站域名（热铁盒子域名部分，如 jnhot，或绑定的完整域名）
 #     SITE_URL               — 网站完整公开地址，如 https://xxx.retiehe.com
 #     PUBLIC_URL             — 同 SITE_URL
 #     ADMIN_GITHUB_USERS     — 管理员 GitHub 用户名，空格或逗号分隔
 #     MEMBER_GITHUB_USERS    — 允许 GitHub 登录的所有队员用户名，空格或逗号分隔（管理员自动包含）
-#     ACCOUNTS_REPO          — 账号仓库，格式 owner/repo（如 ReverieAurora/fieldnotes-accounts）
 
 name: Deploy to 热铁盒
 
@@ -45,24 +42,9 @@ jobs:
           GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_CLIENT_SECRET }}
           ADMIN_GITHUB_USERS: ${{ vars.ADMIN_GITHUB_USERS }}
           MEMBER_GITHUB_USERS: ${{ vars.MEMBER_GITHUB_USERS }}
-          IMPORT_SECRET: ${{ secrets.IMPORT_SECRET }}
           SESSION_DAYS: ${{ vars.SESSION_DAYS }}
           ADMIN_HOURS: ${{ vars.ADMIN_HOURS }}
         run: node tools/gen-config.mjs
-
-      # 方案 B：从私有仓库拉取账号清单，导入到热铁盒 KV
-      - name: Fetch account seed
-        if: ${{ vars.ACCOUNTS_REPO != '' }}
-        env:
-          ACCOUNTS_TOKEN: ${{ secrets.ACCOUNTS_TOKEN }}
-          ACCOUNTS_REPO: ${{ vars.ACCOUNTS_REPO }}
-        run: |
-          curl -sf \
-            -H "Authorization: Bearer $ACCOUNTS_TOKEN" \
-            -H "Accept: application/vnd.github.raw+json" \
-            "https://api.github.com/repos/$ACCOUNTS_REPO/contents/accounts.json" \
-            -o accounts-seed.json
-          echo "账号清单已下载"
 
       - name: Install Deno
         uses: denoland/setup-deno@v2
@@ -77,14 +59,3 @@ jobs:
           deno run -Ar https://host.retiehe.com/cli deploy \
             --site "$RTH_SITE" \
             --outdir docs
-
-      # 方案 B：账号导入（部署完成后，调用 import-accounts 脚本）
-      - name: Import accounts
-        if: ${{ vars.ACCOUNTS_REPO != '' && vars.RTH_SITE != '' }}
-        env:
-          SITE_URL: ${{ vars.SITE_URL }}
-          IMPORT_SECRET: ${{ secrets.IMPORT_SECRET }}
-        run: |
-          if [ -f accounts-seed.json ]; then
-            node tools/import-accounts.mjs
-          fi

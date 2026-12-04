@@ -15,7 +15,6 @@ const members = new Set([
 const cfg = {
   sessionSecret: process.env.SESSION_SECRET || '',
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),
-  importSecret: process.env.IMPORT_SECRET || '',
   github: {
     clientId: process.env.GITHUB_CLIENT_ID || '',
     clientSecret: process.env.GITHUB_CLIENT_SECRET || '',

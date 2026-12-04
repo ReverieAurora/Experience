@@ -10,33 +10,39 @@
   <script src="/assets/js/theme-init.js"></script>
   <link rel="preload" href="/assets/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/css/site.css">
-  <script src="/assets/js/pages/login.js" defer></script>
+  <script>
+    // 若已登录则直接跳转到目标页面
+    var _next = new URLSearchParams(location.search).get('next') || '/';
+    if (_next && (!_next.startsWith('/') || _next.startsWith('//'))) _next = '/';
+    try {
+      var _ac = JSON.parse(sessionStorage.getItem('rfn.auth') || 'null');
+      if (_ac && Date.now() - _ac.t < 60000 && _ac.d && _ac.d.user) { location.replace(_next); }
+    } catch(e) {}
+  </script>
 </head>
 <body data-page="login">
   <div class="ambient" aria-hidden="true"></div>
   <main class="login" id="main">
     <div class="login-mark" aria-hidden="true"></div>
     <section class="login-card rise" aria-labelledby="login-title">
-      <a class="brand" href="/login" aria-label="机你太美">
+      <a class="brand" href="/login.html" aria-label="机你太美">
         <img src="/assets/img/team-logo.svg" width="486" height="416" alt="">
         <span><strong>机你太美</strong><small>Robotics Field Notes</small></span>
       </a>
       <h1 id="login-title">登录经验库</h1>
-      <p class="login-lead">经验库仅对战队成员开放。可以用分配的账号密码登录，也可以用 GitHub 登录（需要管理员提前将你的 GitHub 用户名加入名单）。</p>
-      <form id="login-form" novalidate>
-        <label class="field"><span>用户名</span>
-          <input class="input" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
-        </label>
-        <label class="field"><span>密码</span>
-          <input class="input" name="password" type="password" autocomplete="current-password" required>
-        </label>
-        <p class="login-error" id="login-error" role="alert"></p>
-        <button class="btn login-submit" type="submit">登录 <span class="arrow" aria-hidden="true">→</span></button>
-      </form>
-      <p class="login-alt">也可以 <a class="text-link" id="github-link" href="/oauth/member/start.node.js">使用 GitHub 登录</a></p>
+      <p class="login-lead">经验库仅对战队成员开放，使用 GitHub 账号登录（需管理员预先将你的用户名加入名单）。</p>
+      <a class="btn github-login-btn" id="github-link" href="/oauth/member/start.node.js" data-next>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        使用 GitHub 登录
+      </a>
+      <p class="login-error" id="login-error" role="alert"></p>
     </section>
     <p class="login-foot"><span class="latin">Field Notes</span> · 把赛场经验，留给下一届。</p>
   </main>
   <noscript><p class="state">登录需要启用 JavaScript。</p></noscript>
+  <script>
+    document.getElementById('github-link').href =
+      '/oauth/member/start.node.js?next=' + encodeURIComponent(_next);
+  </script>
 </body>
 </html>

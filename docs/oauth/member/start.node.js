@@ -1,4 +1,5 @@
 // GET /oauth/member/start.node.js — start GitHub OAuth for any member (admin or reader).
+// State is self-contained (sealed, tamper-proof), so no KV store is needed.
 require('_lib/config.node.js');
 require('_lib/crypto2.node.js');
 
@@ -7,9 +8,6 @@ function safeNext(val, fallback = '/') {
   return s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') ? s : fallback;
 }
 
-let _db;
-function db() { _db ||= new Database('oauth-state'); return _db; }
-
 async function main() {
   await loadConfig();
   if (!oauthReady()) {
@@ -17,9 +15,11 @@ async function main() {
     return document.write('服务器还没有配置 GitHub OAuth。');
   }
   const next = safeNext(req.query.next, '/');
-  const state = bytesToB64(randomBytes(18), true);
-  const exp = Date.now() + 10 * 60_000;
-  db().set(dbKey('state', state), JSON.stringify({ flow: 'member', next, exp }));
+  // Self-contained state: sealed with the session secret, expires in 10 minutes.
+  const state = await seal(
+    { flow: 'member', next, exp: Date.now() + 10 * 60_000 },
+    config.sessionSecret,
+  );
 
   const params = new URLSearchParams({
     client_id: config.github.clientId,

@@ -590,7 +590,8 @@ body[data-page="home"] .site-header:not(.is-scrolled) { position: fixed; inset: 
 .login-card form { display: grid; gap: 16px; margin-top: 28px; }
 .login-card .input { height: 46px; font-size: 15px; }
 .login-error { min-height: 1.4em; margin: -4px 0 -6px; color: #c24a3a; font-size: 13px; }
-.login-submit { width: 100%; height: 48px; }
+.login-submit, .github-login-btn { width: 100%; height: 48px; }
+.github-login-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
 .login-submit:disabled { opacity: .6; cursor: progress; transform: none; }
 .login-alt { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .login-foot { color: var(--faint); font-size: 13px; }

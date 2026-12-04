@@ -1,7 +1,6 @@
-// GET /site.node.js — site metadata + current session (replaces dynamic /site.json).
+// GET /site.node.js — site metadata + current session (stateless cookie verification).
 require('_lib/config.node.js');
 require('_lib/crypto2.node.js');
-require('_lib/users.node.js');
 
 // Static site metadata (was docs/site.json). Update when deploying.
 const site = {
@@ -14,32 +13,26 @@ const site = {
 
 async function main() {
   await loadConfig();
-  const reader = await readSession('__Host-fn_session');
-  const admin = await readAdmin();
+
+  // Reader session: signed cookie only, no user store.
+  const raw = req.cookies?.['__Host-fn_session'] || req.cookies?.fn_session || '';
+  const payload = await unseal(raw, config.sessionSecret);
+  const members = config.github.members || [];
+  const valid = payload?.gh && payload.exp > Date.now()
+    && members.includes(String(payload.gh).toLowerCase());
+
+  const adminRaw = req.cookies?.['__Host-fn_admin'] || req.cookies?.fn_admin || '';
+  const adminPayload = await unseal(adminRaw, config.sessionSecret);
+  const admin = adminPayload?.gh && adminPayload.exp > Date.now()
+    && config.github.admins.includes(String(adminPayload.gh).toLowerCase())
+    ? { login: adminPayload.gh } : null;
 
   res.json({
     ...site,
     oauth: oauthReady(),
-    user: reader,
+    user: valid ? { username: payload.gh, name: payload.n || payload.gh } : null,
     admin,
   });
-}
-
-async function readSession(cookieName) {
-  const raw = req.cookies?.[cookieName] || req.cookies?.fn_session || '';
-  const payload = await unseal(raw, config.sessionSecret);
-  if (!payload?.u) return null;
-  const user = await getUser(payload.u);
-  if (!user || user.disabled || user.version !== payload.v) return null;
-  return { username: user.username, name: user.name || user.username };
-}
-
-async function readAdmin() {
-  const raw = req.cookies?.['__Host-fn_admin'] || req.cookies?.fn_admin || '';
-  const payload = await unseal(raw, config.sessionSecret);
-  if (!payload?.gh) return null;
-  if (!config.github.admins.includes(String(payload.gh).toLowerCase())) return null;
-  return { login: payload.gh };
 }
 
 main().catch((err) => {

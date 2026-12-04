@@ -11,7 +11,7 @@ initShell('home');
   const object = figure?.querySelector('object');
   if (!object) return;
   try {
-    const res = await fetch('./assets/img/inscription.node.js', { credentials: 'omit' });
+    const res = await fetch('./assets/img/inscription.svg', { credentials: 'omit' });
     if (!res.ok) return;
     const txt = await res.text();
     const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
