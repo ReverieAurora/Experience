@@ -74,7 +74,8 @@ export function parseCookies(event) {
 // ── Request helpers ─────────────────────────────────────────────────────────
 
 export function getQuery(event) {
-  return Object.fromEntries(new URL(event.rawUrl).searchParams);
+  const url = event.rawUrl || event.url || event.request?.url || '';
+  try { return Object.fromEntries(new URL(url).searchParams); } catch { return {}; }
 }
 
 export async function getJsonBody(event) {
