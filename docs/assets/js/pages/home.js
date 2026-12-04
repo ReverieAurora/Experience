@@ -57,6 +57,7 @@ try {
   $('#tiles').replaceChildren(...tiles);
   reveal(tiles, 0.08);
 
+  // 按最新排序（首页不做置顶优先，按时间直接展示）
   const recent = index.experience.slice(0, 5).map((entry) => entryRow(index, entry));
   $('#recent').replaceChildren(...(recent.length ? recent : [el('p', { class: 'state' }, el('strong', {}, '还没有经验'), '打开编辑后台写下第一篇。')]));
   reveal(recent);

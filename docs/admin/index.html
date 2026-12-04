@@ -2,13 +2,67 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <title>编辑后台 · 机你太美</title>
-  <link rel="icon" href="../assets/img/mark.svg" type="image/svg+xml">
-  <script>window.CMS_MANUAL_INIT = true;</script>
-  <script src="https://unpkg.com/@sveltia/cms/dist/sveltia-cms.js"></script>
-  <script src="./cms.js" defer></script>
+  <title>账号管理 · 机你太美</title>
+  <meta name="theme-color" content="#f3f0e9">
+  <link rel="icon" href="/assets/img/mark.svg" type="image/svg+xml">
+  <script src="/assets/js/theme-init.js"></script>
+  <link rel="stylesheet" href="/assets/css/site.css">
+  <link rel="stylesheet" href="./admin.css">
+  <script type="module" src="./admin.js"></script>
 </head>
-<body></body>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="site-header"></header>
+  <main id="main" class="wrap">
+    <header class="page-head page-head-row rise">
+      <div>
+        <p class="kicker"><em>Console</em> 管理</p>
+        <h1>账号管理</h1>
+        <p id="admin-who">为队员分配登录账号。停用或重置密码后，对方已有的登录会立即失效。</p>
+      </div>
+    </header>
+
+    <section class="console-grid">
+      <div class="panel">
+        <h2>新建账号</h2>
+        <form id="create-form" class="console-form" autocomplete="off">
+          <label class="field"><span>用户名</span><input class="input" name="username" required pattern="[a-z0-9][a-z0-9_.\-]{1,31}" placeholder="例如 zhangsan" autocapitalize="none" spellcheck="false"></label>
+          <label class="field"><span>显示名称</span><input class="input" name="name" maxlength="40" placeholder="例如 张三"></label>
+          <label class="field"><span>备注</span><input class="input" name="note" maxlength="200" placeholder="例如 2026 届电控组"></label>
+          <label class="field"><span>密码</span><input class="input" name="password" type="text" minlength="8" maxlength="128" placeholder="留空则自动生成"></label>
+          <p class="form-error" id="create-error" role="alert"></p>
+          <button class="btn" type="submit">创建账号</button>
+        </form>
+      </div>
+      <div class="panel" id="status-panel">
+        <h2>内容同步</h2>
+        <dl class="status-list" id="status"><div><dt>状态</dt><dd>读取中…</dd></div></dl>
+        <button class="btn btn-quiet btn-sm" type="button" id="sync-now">立即同步</button>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="users-title">
+      <div class="panel-head">
+        <h2 id="users-title">全部账号 <span class="count" id="user-count"></span></h2>
+        <input class="input" type="search" id="user-filter" placeholder="筛选用户名、名称或备注" aria-label="筛选账号">
+      </div>
+      <div class="table-wrap">
+        <table class="users">
+          <thead><tr><th>用户名</th><th>名称 / 备注</th><th>状态</th><th>最近登录</th><th>创建时间</th><th><span class="sr-only">操作</span></th></tr></thead>
+          <tbody id="users"><tr><td colspan="6" class="empty">读取中…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="secret-dialog" id="secret-dialog" aria-labelledby="secret-title">
+    <h2 id="secret-title">密码</h2>
+    <p id="secret-text">请把这个密码发给对方。关闭后将无法再次查看。</p>
+    <div class="secret-box"><code id="secret-value"></code><button class="btn btn-sm" type="button" id="secret-copy">复制</button></div>
+    <form method="dialog"><button class="btn btn-quiet btn-sm">完成</button></form>
+  </dialog>
+  <footer class="site-footer"></footer>
+</body>
 </html>

@@ -1,6 +1,6 @@
 import {
   $, $$, el, category as findCategory, functionName, evidenceBadge, editUrl, formatDate, loadIndex, loadError,
-  metricText, pad, safeHttps, reducedMotion,
+  metricText, pad, rangeValues, safeHttps, reducedMotion,
 } from '../core.js';
 import { initShell, reveal } from '../shell.js';
 import { renderMarkdown } from '../markdown.js';
@@ -13,7 +13,7 @@ const id = params.get('id') || '';
 
 function markSection(section) {
   for (const link of $$('.site-nav a')) {
-    link.toggleAttribute('aria-current', link.getAttribute('href') === `./${section}.html`);
+    link.toggleAttribute('aria-current', link.getAttribute('href') === `/${section}.html`);
     if (link.hasAttribute('aria-current')) link.setAttribute('aria-current', 'page');
   }
 }
@@ -94,8 +94,8 @@ function renderExperience(index, entry, data) {
     entry.summary ? el('p', { class: 'lead' }, entry.summary) : null,
     el('div', { class: 'meta-row' }, meta));
 
-  const specs = (cat.metrics || []).filter((metric) => typeof entry.metrics?.[metric.key] === 'number')
-    .map((metric) => el('div', {}, el('dt', {}, metric.name), el('dd', {}, el('span', { class: 'num' }, metricText(entry.metrics[metric.key])), el('small', {}, metric.unit))));
+  const specs = rangeValues(index, entry)
+    .map(({ tag, value }) => el('div', {}, el('dt', {}, tag.name), el('dd', {}, el('span', { class: 'num' }, metricText(value)), el('small', {}, tag.unit))));
 
   const prose = el('div', { class: 'prose' });
   if (data.body?.trim()) prose.append(renderMarkdown(data.body));

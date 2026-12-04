@@ -1,0 +1,14 @@
+[
+  {
+    "username": "alice",
+    "name": "Alice（示例）",
+    "password": "change-me-123",
+    "note": "24级"
+  },
+  {
+    "username": "bob",
+    "name": "Bob（示例）",
+    "password": "change-me-456",
+    "note": "24级"
+  }
+]

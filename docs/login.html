@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>登录 · 机你太美</title>
+  <meta name="theme-color" content="#f3f0e9">
+  <link rel="icon" href="/assets/img/mark.svg" type="image/svg+xml">
+  <script src="/assets/js/theme-init.js"></script>
+  <link rel="preload" href="/assets/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/css/site.css">
+  <script src="/assets/js/pages/login.js" defer></script>
+</head>
+<body data-page="login">
+  <div class="ambient" aria-hidden="true"></div>
+  <main class="login" id="main">
+    <div class="login-mark" aria-hidden="true"></div>
+    <section class="login-card rise" aria-labelledby="login-title">
+      <a class="brand" href="/login" aria-label="机你太美">
+        <img src="/assets/img/team-logo.svg" width="486" height="416" alt="">
+        <span><strong>机你太美</strong><small>Robotics Field Notes</small></span>
+      </a>
+      <h1 id="login-title">登录经验库</h1>
+      <p class="login-lead">经验库仅对战队成员开放。可以用分配的账号密码登录，也可以用 GitHub 登录（首次会自动建档）。</p>
+      <form id="login-form" novalidate>
+        <label class="field"><span>用户名</span>
+          <input class="input" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+        </label>
+        <label class="field"><span>密码</span>
+          <input class="input" name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <p class="login-error" id="login-error" role="alert"></p>
+        <button class="btn login-submit" type="submit">登录 <span class="arrow" aria-hidden="true">→</span></button>
+      </form>
+      <p class="login-alt">也可以 <a class="text-link" id="github-link" href="/oauth/member/start.node.js">使用 GitHub 登录</a></p>
+    </section>
+    <p class="login-foot"><span class="latin">Field Notes</span> · 把赛场经验，留给下一届。</p>
+  </main>
+  <noscript><p class="state">登录需要启用 JavaScript。</p></noscript>
+</body>
+</html>

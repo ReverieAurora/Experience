@@ -1,0 +1,150 @@
+// GET /oauth/member/callback.node.js — GitHub OAuth callback for members (and admins).
+// Sets __Host-fn_session for everyone; also sets __Host-fn_admin when the GitHub user is an admin.
+require('_lib/config.node.js');
+require('_lib/crypto2.node.js');
+require('_lib/users.node.js');
+
+let _db;
+function db() { _db ||= new Database('oauth-state'); return _db; }
+
+function safeNext(val, fallback = '/') {
+  const s = String(val || '');
+  return s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') ? s : fallback;
+}
+
+async function exchangeToken(code) {
+  const response = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: config.github.clientId,
+      client_secret: config.github.clientSecret,
+      code,
+      redirect_uri: `${config.publicUrl}/oauth/member/callback.node.js`,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null);
+  const data = response && await response.json().catch(() => null);
+  if (!data?.access_token) throw new Error('无法从 GitHub 获取令牌，请稍后重试。');
+  return data.access_token;
+}
+
+async function getGithubUser(token) {
+  const r = await fetch('https://api.github.com/user', {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'robotics-field-notes',
+    },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!r.ok) throw new Error('无法读取 GitHub 账号信息。');
+  return r.json();
+}
+
+function revokeToken(token) {
+  fetch(`https://api.github.com/applications/${config.github.clientId}/token`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Basic ${utf8ToB64(`${config.github.clientId}:${config.github.clientSecret}`)}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+      'User-Agent': 'robotics-field-notes',
+    },
+    body: JSON.stringify({ access_token: token }),
+  }).catch(() => {});
+}
+
+/** Find or create the reader account for a GitHub user. Returns the full user object. */
+async function findOrCreateUser(ghLogin, ghName) {
+  // 1. Look up by githubLogin field
+  const existing = await getUserByGithub(ghLogin);
+  if (existing) return existing;
+
+  // 2. Derive a username and create an account
+  const base = usernameFromGithub(ghLogin);
+  let username = base;
+
+  // Handle unlikely username collision (taken by someone without githubLogin)
+  if (await getUser(username)) {
+    username = base.slice(0, 28) + '-gh';
+    if (await getUser(username)) {
+      // Last resort: append 4 hex chars
+      username = base.slice(0, 27) + bytesToB64(randomBytes(2), true).slice(0, 4).toLowerCase();
+    }
+  }
+
+  await createUser(
+    { username, name: ghName || ghLogin, githubLogin: ghLogin, password: null },
+    null, // no password hash needed
+  );
+  return getUser(username);
+}
+
+async function main() {
+  await loadConfig();
+
+  if (req.query.error) {
+    res.status(400);
+    return document.write('你在 GitHub 上取消了授权。');
+  }
+
+  const urlState = req.query.state;
+  const raw = await db().get(dbKey('state', urlState));
+  if (!raw) {
+    res.status(400);
+    return document.write('登录状态已失效，请重新登录。');
+  }
+  const saved = JSON.parse(raw);
+  if (saved.flow !== 'member' || saved.exp < Date.now()) {
+    res.status(400);
+    return document.write('登录状态已失效或过期，请重新登录。');
+  }
+  db().delete(dbKey('state', urlState));
+
+  const token = await exchangeToken(req.query.code);
+  const ghUser = await getGithubUser(token);
+  revokeToken(token);
+
+  const ghLogin = String(ghUser.login).toLowerCase();
+  const ghName = String(ghUser.name || ghUser.login);
+
+  const user = await findOrCreateUser(ghLogin, ghName);
+  if (!user || user.disabled) {
+    res.status(403);
+    return document.write('这个账号已被停用，请联系管理员。');
+  }
+
+  await touchLogin(user.username);
+
+  const DAY = 86_400_000;
+  const maxAge = config.sessionDays * DAY;
+  const sessionToken = await seal(
+    { u: user.username, v: user.version, e: Date.now() + maxAge },
+    config.sessionSecret,
+  );
+  res.cookie('__Host-fn_session', sessionToken, {
+    maxAge, httpOnly: true, secure: true, sameSite: 'Lax', path: '/',
+  });
+
+  // Also grant admin cookie if this GitHub user is an admin
+  const isAdmin = config.github.admins.includes(ghLogin);
+  if (isAdmin) {
+    const adminMaxAge = config.adminHours * 3_600_000;
+    const adminToken = await seal(
+      { gh: ghUser.login, n: ghName, e: Date.now() + adminMaxAge },
+      config.sessionSecret,
+    );
+    res.cookie('__Host-fn_admin', adminToken, {
+      maxAge: adminMaxAge, httpOnly: true, secure: true, sameSite: 'Lax', path: '/',
+    });
+  }
+
+  res.redirect(safeNext(saved.next));
+}
+
+main().catch((err) => {
+  if (isRuntimeExit(err)) return;
+  res.status(400);
+  document.write(err.message || 'GitHub 登录失败。');
+});

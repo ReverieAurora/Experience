@@ -1,5 +1,5 @@
 // Sveltia CMS configuration, generated from site.json and content/taxonomy.json so that the
-// editing forms always match the categories, functions and metrics the site filters on.
+// editing forms always match the categories and functions the site filters on.
 (async () => {
   'use strict';
   const load = async (path) => {
@@ -7,7 +7,9 @@
     if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
     return response.json();
   };
-  const [site, taxonomy] = await Promise.all([load('../site.json'), load('../content/taxonomy.json')]);
+  const [site, taxonomy, index] = await Promise.all([
+    load('../site.json'), load('../content/taxonomy.json'), load('../data/index.json').catch(() => null),
+  ]);
   const base = site.basePath || '/';
   const siteUrl = new URL(base, location.origin).href.replace(/\/$/, '');
   const evidenceOptions = taxonomy.evidence.map(({ id, name }) => ({ label: name, value: id }));
@@ -26,10 +28,40 @@
   };
   const tagsField = (hint) => ({
     name: 'tags', label: '关键词标签', widget: 'list', required: false, max: 8,
-    hint: hint || '每行一个。优先使用已有标签，例如型号、器件或方法名。',
+    hint: hint || '每行一个。',
   });
+  // Experience tags: each one is either a plain tag or a numeric tag that readers can filter by range.
+  const knownRanges = (index?.rangeTags || []).map((tag) => `${tag.name}（${tag.unit}）`);
+  const experienceTagsField = (category) => {
+    const presets = category.rangePresets || [];
+    const notes = presets.filter((preset) => preset.hint).map((preset) => `${preset.name}：${preset.hint}`);
+    return {
+      name: 'tags', label: '标签', label_singular: '标签', widget: 'list', required: false, max: 16, collapsed: false,
+      hint: [
+        '点「添加」时选择标签类型：**普通标签**只用于按标签筛选；**数值标签**带一个数值和单位，读者选中它后可以按区间筛选。',
+        knownRanges.length ? `已有数值标签：${knownRanges.join('、')}。同一个参数请使用相同的名称和单位。` : '',
+        ...notes,
+      ].filter(Boolean).join('\n'),
+      types: [
+        {
+          name: 'tag', label: '普通标签', description: '只用于按标签筛选，例如型号、器件或方法名', summary: '{{name}}',
+          fields: [{ name: 'name', label: '标签名', widget: 'string' }],
+        },
+        {
+          name: 'range', label: '数值标签（支持范围筛选）', description: '带一个数值和单位，读者可以按区间筛选', summary: '{{name}} = {{value}} {{unit}}',
+          fields: [
+            { name: 'name', label: '标签名', widget: 'string', hint: '例如 Kv、输出轴持续扭矩' },
+            { name: 'value', label: '数值', widget: 'number', value_type: 'float', required: false, step: -1, hint: '只填数字。暂时不知道可以留空，留空时不参与范围筛选。' },
+            { name: 'unit', label: '单位', widget: 'string', hint: '例如 rpm/V、N·m、g。无单位的参数填「无」。' },
+          ],
+        },
+      ],
+      ...(presets.length ? { default: presets.map((preset) => ({ type: 'range', name: preset.name, value: null, unit: preset.unit })) } : {}),
+    };
+  };
   const dateField = { name: 'date', label: '发布日期', widget: 'datetime', default: '{{now}}', required: false };
   const sampleField = { name: 'sample', label: '演示数据', widget: 'boolean', default: false, required: false, hint: '打开后条目会标为「示例」，提醒读者内容未经实测。' };
+  const pinnedField = { name: 'pinned', label: '置顶', widget: 'boolean', default: false, required: false, hint: '置顶的经验在列表最顶部显示，并带有置顶标记。' };
 
   const experienceCollections = taxonomy.categories.map((category) => {
     const fields = [
@@ -40,23 +72,13 @@
         options: category.functions.map(({ id, name }) => ({ label: name, value: id })),
         default: category.functions.at(-1)?.id,
       },
-      tagsField(),
+      experienceTagsField(category),
       { name: 'evidence', label: '验证程度', widget: 'select', options: evidenceOptions, default: 'none' },
     ];
-    if (category.metrics?.length) {
-      fields.push({
-        name: 'metrics', label: '数值参数', widget: 'object', required: false, collapsed: false,
-        hint: '填写所选方案的实际参数，用于按区间筛选。不确定的留空。',
-        fields: category.metrics.map((metric) => ({
-          name: metric.key, label: `${metric.name}（${metric.unit}）`, widget: 'number', value_type: 'float',
-          required: false, step: -1, ...(metric.minimum != null ? { min: metric.minimum } : {}), hint: metric.hint || '',
-        })),
-      });
-    }
     fields.push(
       { name: 'body', label: '正文', widget: 'richtext', default: bodyTemplate, hint: '支持标题、列表、表格、代码和图片。可直接粘贴或拖入图片。' },
       {
-        name: 'links', label: '相关链接', widget: 'list', required: false, summary: '{{fields.label}}',
+        name: 'links', label: '相关链接', widget: 'list', required: false, summary: '{{label}}',
         fields: [
           { name: 'label', label: '名称', widget: 'string' },
           { name: 'url', label: '地址', widget: 'string', pattern: httpsPattern },
@@ -64,6 +86,7 @@
       },
       { name: 'author', label: '作者', widget: 'string', required: false },
       dateField,
+      pinnedField,
       sampleField,
     );
     return {
@@ -125,7 +148,7 @@
   const settings = {
     name: 'settings',
     label: '站点设置',
-    description: '修改分类与参数后刷新后台即可看到新表单。已有的编号（id、key）会被已发布的经验和分享链接引用，请不要改动，只修改名称。',
+    description: '修改后刷新后台即可看到新表单。已有的编号（id）会被已发布的经验和分享链接引用，请不要改动，只修改名称。',
     icon: 'tune',
     files: [{
       name: 'taxonomy',
@@ -134,33 +157,32 @@
       format: 'json',
       fields: [
         {
-          name: 'categories', label: '经验分类', widget: 'list', summary: '{{fields.group}} · {{fields.name}}',
+          name: 'categories', label: '经验分类', widget: 'list', summary: '{{group}} · {{name}}',
           fields: [
             { name: 'id', label: '编号', widget: 'string', pattern: ['^[a-z0-9-]+$', '小写字母、数字和 -'], hint: '同时是内容文件夹名。创建后不要修改。' },
             { name: 'name', label: '名称', widget: 'string' },
             { name: 'group', label: '所属方向', widget: 'string', hint: '例如 机械、控制、硬件。同一方向的分类会归在一起。' },
             { name: 'functionLabel', label: '功能筛选的名称', widget: 'string', hint: '例如 机构功能、控制目标' },
             {
-              name: 'functions', label: '功能选项', widget: 'list', summary: '{{fields.name}}',
+              name: 'functions', label: '功能选项', widget: 'list', summary: '{{name}}',
               fields: [
                 { name: 'id', label: '编号', widget: 'string', pattern: ['^[a-z0-9-]+$', '小写字母、数字和 -'] },
                 { name: 'name', label: '名称', widget: 'string' },
               ],
             },
             {
-              name: 'metrics', label: '数值参数（可按区间筛选）', widget: 'list', required: false, summary: '{{fields.name}}（{{fields.unit}}）',
+              name: 'rangePresets', label: '新建时预填的数值标签', widget: 'list', required: false, summary: '{{name}}（{{unit}}）',
+              hint: '在这个分类新建经验时，标签里会预先放好这些数值标签，作者只需填数值。',
               fields: [
-                { name: 'key', label: '编号', widget: 'string', pattern: ['^[a-zA-Z][a-zA-Z0-9]*$', '字母开头，只含字母和数字'], hint: '用于分享链接，例如 kv。创建后不要修改。' },
-                { name: 'name', label: '名称', widget: 'string' },
+                { name: 'name', label: '标签名', widget: 'string' },
                 { name: 'unit', label: '单位', widget: 'string' },
-                { name: 'minimum', label: '最小允许值', widget: 'number', value_type: 'float', required: false },
                 { name: 'hint', label: '填写说明', widget: 'string', required: false },
               ],
             },
           ],
         },
         {
-          name: 'evidence', label: '验证程度', widget: 'list', summary: '{{fields.name}}',
+          name: 'evidence', label: '验证程度', widget: 'list', summary: '{{name}}',
           hint: '按可信度从高到低排列。',
           fields: [
             { name: 'id', label: '编号', widget: 'string', pattern: ['^[a-z0-9-]+$', '小写字母、数字和 -'] },
@@ -178,9 +200,11 @@
       load_config_file: false,
       backend: {
         name: 'github', repo: site.repo, branch: site.branch || 'main',
-        // "使用 GitHub 登录" needs an OAuth helper (Sveltia CMS Authenticator). Until its URL is set
-        // in site.json, only token sign-in is offered so the button that cannot work is hidden.
-        ...(site.authUrl ? { base_url: site.authUrl.replace(/\/$/, '') } : { auth_methods: ['token'] }),
+        // The gateway (server/) handles "使用 GitHub 登录". Without it (site.oauth false), only
+        // token sign-in is offered so a button that cannot work is not shown.
+        ...(site.oauth ? { base_url: location.origin, auth_endpoint: 'oauth/cms/auth.node.js' } : { auth_methods: ['token'] }),
+        // Route GitHub API calls through the gateway when api.github.com is hard to reach.
+        ...(site.apiProxy ? { api_root: `${location.origin}/gh/api/v3`, graphql_api_root: `${location.origin}/gh/api/graphql` } : {}),
       },
       site_url: siteUrl,
       display_url: `${siteUrl}/`,

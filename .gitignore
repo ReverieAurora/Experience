@@ -1,2 +1,7 @@
 .preview/
 docs/data/
+accounts-seed.json
+.env
+
+# CI/CD 生成的配置文件，含密钥，不提交到仓库
+docs/_lib/config-data.node.js

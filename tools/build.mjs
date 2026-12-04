@@ -55,6 +55,58 @@ export async function buildIndex() {
   const evidenceIds = new Set((taxonomy.evidence || []).map((item) => item.id));
   const ids = new Map();
 
+  // Range tags: name (case-insensitive) identifies the tag across all entries.
+  // A tag becomes range-filterable once any entry gives it a value and unit.
+  const rangeUses = new Map(); // key -> { names: Map(name,count), units: Map(unit,count), uses: [{file,unit,value,entry}] }
+  function readTags(file, raw) {
+    const tags = [];
+    const seen = new Set();
+    const pending = [];
+    for (const item of Array.isArray(raw) ? raw : []) {
+      const tag = typeof item === 'string' ? { type: 'tag', name: item } : item || {};
+      const name = text(tag.name);
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (!seen.has(key)) { seen.add(key); tags.push(name); }
+      if (tag.type !== 'range') continue;
+      const unit = text(tag.unit);
+      const value = tag.value;
+      if (value == null || value === '') continue; // range tag without a value is just a label
+      if (typeof value !== 'number' || !Number.isFinite(value)) { warn(file, `数值标签「${name}」的数值不是数字，已忽略`); continue; }
+      if (!unit) { warn(file, `数值标签「${name}」缺少单位，已忽略`); continue; }
+      pending.push({ key, name, unit, value });
+    }
+    const values = {};
+
+    for (const use of pending) {
+      const record = rangeUses.get(use.key) || { names: new Map(), units: new Map(), uses: [] };
+      record.names.set(use.name, (record.names.get(use.name) || 0) + 1);
+      record.units.set(use.unit, (record.units.get(use.unit) || 0) + 1);
+      record.uses.push({ file, unit: use.unit, value: use.value, values, key: use.key });
+      rangeUses.set(use.key, record);
+    }
+    return { tags, values };
+  }
+  const most = (map) => [...map].sort((a, b) => b[1] - a[1])[0][0];
+  function finishRanges() {
+    const rangeTags = [];
+    for (const [key, record] of rangeUses) {
+      const unit = most(record.units);
+      const name = most(record.names);
+      let count = 0;
+      for (const use of record.uses) {
+        if (use.unit !== unit) {
+          warn(use.file, `数值标签「${name}」的单位是 ${use.unit}，其他经验多用 ${unit}。为避免比较不同单位，这个数值暂不参与范围筛选`);
+          continue;
+        }
+        use.values[key] = use.value;
+        count++;
+      }
+      rangeTags.push({ key, name, unit, count });
+    }
+    return rangeTags.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'));
+  }
+
   async function load(file) {
     const id = file.split(sep).pop().replace(/\.json$/, '');
     if (!/^[\w-]+$/.test(id)) { warn(file, '文件名只能包含字母、数字、- 和 _，已跳过'); return null; }
@@ -76,12 +128,7 @@ export async function buildIndex() {
       const { data } = entry;
       if (data.function && !functions.has(data.function)) warn(file, `功能 "${data.function}" 不在「${category.name}」的分类配置中`);
       if (data.evidence && !evidenceIds.has(data.evidence)) warn(file, `验证程度 "${data.evidence}" 未定义`);
-      const metrics = {};
-      for (const field of category.metrics || []) {
-        const value = data.metrics?.[field.key];
-        if (typeof value === 'number' && Number.isFinite(value)) metrics[field.key] = value;
-        else if (value != null && value !== '') warn(file, `${field.name} 不是数字，已忽略`);
-      }
+      const { tags, values } = readTags(file, data.tags);
       const body = plain(data.body);
       experience.push({
         id: entry.id,
@@ -90,12 +137,13 @@ export async function buildIndex() {
         title: text(data.title),
         summary: text(data.summary) || body.slice(0, 90),
         function: text(data.function),
-        tags: list(data.tags),
+        tags,
         evidence: text(data.evidence) || 'none',
-        metrics,
+        values,
         author: text(data.author),
         date: date(data.date),
         sample: data.sample === true,
+        pinned: data.pinned === true,
         words: body.length,
         text: body.slice(0, 4000),
       });
@@ -153,8 +201,9 @@ export async function buildIndex() {
   projects.sort(newestFirst);
   resources.sort((a, b) => a.area.localeCompare(b.area, 'zh-CN') || a.title.localeCompare(b.title));
 
+  const rangeTags = finishRanges();
   return {
-    index: { generated: new Date().toISOString(), taxonomy, experience, projects, resources },
+    index: { generated: new Date().toISOString(), taxonomy, rangeTags, experience, projects, resources },
     warnings,
   };
 }

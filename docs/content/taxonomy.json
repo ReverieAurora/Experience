@@ -31,7 +31,7 @@
           "name": "其他"
         }
       ],
-      "metrics": []
+      "rangePresets": []
     },
     {
       "id": "motor",
@@ -60,34 +60,26 @@
           "name": "其他"
         }
       ],
-      "metrics": [
+      "rangePresets": [
         {
-          "key": "torque",
           "name": "输出轴持续扭矩",
           "unit": "N·m",
-          "hint": "所选方案在减速后输出轴上的持续扭矩，不是峰值。",
-          "minimum": 0
+          "hint": "所选方案在减速后输出轴上的持续扭矩，不是峰值。"
         },
         {
-          "key": "volume",
           "name": "单套体积",
           "unit": "cm³",
-          "hint": "单套电机与减速器的外形包络体积。",
-          "minimum": 0
+          "hint": "单套电机与减速器的外形包络体积。"
         },
         {
-          "key": "weight",
           "name": "单套重量",
           "unit": "g",
-          "hint": "单套电机与减速器的重量。",
-          "minimum": 0
+          "hint": "单套电机与减速器的重量。"
         },
         {
-          "key": "kv",
-          "name": "电机 Kv",
+          "name": "Kv",
           "unit": "rpm/V",
-          "hint": "所选电机规格书上的标称 Kv。",
-          "minimum": 0
+          "hint": "所选电机规格书上的标称 Kv。"
         }
       ]
     },
@@ -118,7 +110,7 @@
           "name": "其他"
         }
       ],
-      "metrics": []
+      "rangePresets": []
     },
     {
       "id": "hardware",
@@ -151,7 +143,7 @@
           "name": "其他"
         }
       ],
-      "metrics": []
+      "rangePresets": []
     }
   ],
   "evidence": [

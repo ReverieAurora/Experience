@@ -1,27 +1,45 @@
-import { $, el, category as findCategory, groups, loadIndex, loadError, evidenceName, terms, reducedMotion } from '../core.js';
+import { $, el, category as findCategory, groups, loadIndex, loadError, evidenceName, rangeTagMap, terms, reducedMotion } from '../core.js';
 import { initShell } from '../shell.js';
 import { entryRow } from '../entries.js';
 
 initShell('experience');
 
 const decimal = /^-?(?:\d+\.?\d*|\.\d+)$/;
+// Links shared before numeric tags existed used ?kvMin=…; map them onto the tags they became.
+const legacyRanges = { torque: '输出轴持续扭矩', volume: '单套体积', weight: '单套重量', kv: 'kv' };
 let index;
 let state;
 let scopeKey = '';
 let debounce;
+const lower = (value) => value.toLowerCase();
+const hasTag = (tag) => state.tags.some((item) => lower(item) === lower(tag));
 
 // ---------- URL <-> state ----------
+// Ranges are written as range=<tag>~<min>~<max>; either end may be empty.
 function parse(search) {
   const params = new URLSearchParams(search);
   const cat = findCategory(index, params.get('category'));
   let group = cat?.group || params.get('group') || null;
   if (!group && params.get('direction')) group = findCategory(index, params.get('direction'))?.group || null; // legacy links
   if (group && !index.taxonomy.categories.some((item) => item.group === group)) group = null;
+  const tags = [...new Set(params.getAll('tag').map((tag) => tag.trim().slice(0, 64)).filter(Boolean))];
+  const map = rangeTagMap(index);
   const ranges = {};
-  for (const metric of cat?.metrics || []) {
-    const min = params.get(`${metric.key}Min`)?.trim() || '';
-    const max = params.get(`${metric.key}Max`)?.trim() || '';
-    if (min || max) ranges[metric.key] = { min, max };
+  const addRange = (key, min, max) => {
+    const tag = map.get(lower(key));
+    if (!tag || (!min && !max)) return;
+    ranges[tag.key] = { min, max };
+    if (!tags.some((item) => lower(item) === tag.key)) tags.push(tag.name);
+  };
+  for (const raw of params.getAll('range')) {
+    const parts = raw.split('~');
+    if (parts.length < 3) continue;
+    const max = parts.pop().trim();
+    const min = parts.pop().trim();
+    addRange(parts.join('~').trim(), min, max);
+  }
+  for (const [legacy, key] of Object.entries(legacyRanges)) {
+    addRange(key, params.get(`${legacy}Min`)?.trim() || '', params.get(`${legacy}Max`)?.trim() || '');
   }
   return {
     category: cat?.id || null,
@@ -29,7 +47,7 @@ function parse(search) {
     q: params.get('q')?.slice(0, 80) || '',
     function: cat?.functions.some((fn) => fn.id === params.get('function')) ? params.get('function') : '',
     evidence: index.taxonomy.evidence.some((item) => item.id === params.get('evidence')) ? params.get('evidence') : '',
-    tags: [...new Set(params.getAll('tag').map((tag) => tag.trim().slice(0, 64)).filter(Boolean))],
+    tags,
     ranges,
   };
 }
@@ -42,8 +60,7 @@ function serialize(s) {
   for (const tag of s.tags) params.append('tag', tag);
   if (s.evidence) params.set('evidence', s.evidence);
   for (const [key, { min, max }] of Object.entries(s.ranges)) {
-    if (min) params.set(`${key}Min`, min);
-    if (max) params.set(`${key}Max`, max);
+    if (min || max) params.append('range', `${rangeTagMap(index).get(key)?.name || key}~${min}~${max}`);
   }
   if (s.q) params.set('q', s.q);
   return params.toString();
@@ -61,12 +78,10 @@ const scoped = () => index.experience.filter((entry) => (state.category ? entry.
   : !state.group || findCategory(index, entry.category)?.group === state.group));
 
 function rangeProblem() {
-  const cat = findCategory(index, state.category);
-  for (const metric of cat?.metrics || []) {
-    const range = state.ranges[metric.key];
-    if (!range) continue;
-    for (const raw of [range.min, range.max]) if (raw && !decimal.test(raw)) return `${metric.name}请输入数字。`;
-    if (range.min && range.max && Number(range.min) > Number(range.max)) return `${metric.name}的最小值大于最大值。`;
+  for (const [key, range] of Object.entries(state.ranges)) {
+    const name = rangeTagMap(index).get(key)?.name || key;
+    for (const raw of [range.min, range.max]) if (raw && !decimal.test(raw)) return `${name}请输入数字。`;
+    if (range.min && range.max && Number(range.min) > Number(range.max)) return `${name}的最小值大于最大值。`;
   }
   return '';
 }
@@ -74,10 +89,10 @@ function rangeProblem() {
 function matches(entry, words) {
   if (state.function && entry.function !== state.function) return false;
   if (state.evidence && entry.evidence !== state.evidence) return false;
-  const tags = entry.tags.map((tag) => tag.toLowerCase());
-  if (!state.tags.every((tag) => tags.includes(tag.toLowerCase()))) return false;
+  const tags = entry.tags.map(lower);
+  if (!state.tags.every((tag) => tags.includes(lower(tag)))) return false;
   for (const [key, { min, max }] of Object.entries(state.ranges)) {
-    const value = entry.metrics?.[key];
+    const value = entry.values?.[key];
     if ((min || max) && typeof value !== 'number') return false;
     if (min && value < Number(min)) return false;
     if (max && value > Number(max)) return false;
@@ -91,9 +106,11 @@ function matches(entry, words) {
 
 // ---------- filter panel ----------
 function chipGroup(title, options, isOn, toggle) {
-  const buttons = options.map(({ value, label, count }) => {
-    const button = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(isOn(value)), dataset: { value } },
-      label, count != null ? el('span', { class: 'count' }, count) : null);
+  const buttons = options.map(({ value, label, count, unit }) => {
+    const button = el('button', {
+      class: unit ? 'chip chip-range' : 'chip', type: 'button', 'aria-pressed': String(isOn(value)), dataset: { value },
+      title: unit ? `数值标签（${unit}）：选中后可按区间筛选` : null,
+    }, label, unit ? el('span', { class: 'unit' }, unit) : null, count != null ? el('span', { class: 'count' }, count) : null);
     button.addEventListener('click', () => { toggle(value); commit(); });
     return button;
   });
@@ -132,31 +149,42 @@ function categoryNav() {
   return el('div', { class: 'filter-group' }, el('h2', {}, '分类'), el('nav', { class: 'cat-nav', 'aria-label': '经验分类' }, items));
 }
 
-function rangeGroup(cat) {
-  const rows = cat.metrics.map((metric) => {
-    const inputs = ['min', 'max'].map((end) => {
-      const input = el('input', {
-        class: 'input', type: 'text', inputmode: 'decimal', autocomplete: 'off',
-        placeholder: end === 'min' ? '最小' : '最大', value: state.ranges[metric.key]?.[end] || '',
-        'aria-label': `${metric.name}${end === 'min' ? '最小值' : '最大值'}（${metric.unit}）`, dataset: { key: metric.key, end },
+/** Range inputs, one row per selected numeric tag. Rebuilt only when that set changes so typing keeps focus. */
+function rangePanel() {
+  const panel = el('div', { class: 'range-panel', 'aria-live': 'polite' });
+  let shown = '';
+  panel.sync = () => {
+    const map = rangeTagMap(index);
+    const selected = state.tags.map(lower).filter((key) => map.has(key)).map((key) => map.get(key));
+    const signature = selected.map((tag) => tag.key).join('|');
+    if (signature === shown) return;
+    shown = signature;
+    if (!selected.length) { panel.replaceChildren(); return; }
+    const rows = selected.map((tag) => {
+      const inputs = ['min', 'max'].map((end) => {
+        const input = el('input', {
+          class: 'input', type: 'text', inputmode: 'decimal', autocomplete: 'off',
+          placeholder: end === 'min' ? '最小' : '最大', value: state.ranges[tag.key]?.[end] || '',
+          'aria-label': `${tag.name}${end === 'min' ? '最小值' : '最大值'}（${tag.unit}）`, dataset: { key: tag.key, end },
+        });
+        input.addEventListener('input', () => {
+          const range = state.ranges[tag.key] || { min: '', max: '' };
+          range[end] = input.value.trim();
+          if (range.min || range.max) state.ranges[tag.key] = range;
+          else delete state.ranges[tag.key];
+          clearTimeout(debounce);
+          debounce = setTimeout(() => commit(), 220);
+        });
+        return input;
       });
-      input.addEventListener('input', () => {
-        const range = state.ranges[metric.key] || { min: '', max: '' };
-        range[end] = input.value.trim();
-        if (range.min || range.max) state.ranges[metric.key] = range;
-        else delete state.ranges[metric.key];
-        clearTimeout(debounce);
-        debounce = setTimeout(() => commit(), 220);
-      });
-      return input;
+      return el('div', { class: 'range' },
+        el('div', { class: 'range-label' }, el('span', {}, tag.name), el('span', {}, tag.unit)),
+        el('div', { class: 'range-inputs' }, inputs[0], el('i', { 'aria-hidden': 'true' }, '–'), inputs[1]));
     });
-    return el('div', { class: 'range' },
-      el('div', { class: 'range-label' }, el('span', {}, metric.name), el('span', {}, metric.unit)),
-      el('div', { class: 'range-inputs' }, inputs[0], el('i', { 'aria-hidden': 'true' }, '–'), inputs[1]));
-  });
-  return el('div', { class: 'filter-group' }, el('h2', {}, '数值区间'), ...rows,
-    el('p', { class: 'hint' }, '区间包含边界，可只填一端。启用后，没有填写该数值的经验不会出现。'),
-    el('p', { class: 'filter-error', id: 'range-error', role: 'alert' }));
+    panel.replaceChildren(el('h3', {}, '数值范围'), ...rows,
+      el('p', { class: 'hint' }, '区间包含边界，可只填一端。填写后，没有这个数值的经验不会出现。'));
+  };
+  return panel;
 }
 
 let syncers = [];
@@ -178,30 +206,38 @@ function buildFilters() {
     parts.push(fn);
     syncers.push(fn.sync);
   }
+  const map = rangeTagMap(index);
   const tagCounts = new Map();
   for (const entry of scoped()) for (const tag of entry.tags) {
-    const key = tag.toLowerCase();
-    const item = tagCounts.get(key) || { label: tag, count: 0 };
+    const key = lower(tag);
+    const item = tagCounts.get(key) || { label: map.get(key)?.name || tag, count: 0, unit: map.get(key)?.unit };
     item.count++;
     tagCounts.set(key, item);
   }
-  for (const tag of state.tags) if (!tagCounts.has(tag.toLowerCase())) tagCounts.set(tag.toLowerCase(), { label: tag, count: 0 });
-  const tagOptions = [...tagCounts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-CN')).slice(0, 30)
-    .map(({ label, count }) => ({ value: label, label, count }));
+  for (const tag of state.tags) if (!tagCounts.has(lower(tag))) tagCounts.set(lower(tag), { label: tag, count: 0, unit: map.get(lower(tag))?.unit });
+  const tagOptions = [...tagCounts.values()]
+    .sort((a, b) => Boolean(b.unit) - Boolean(a.unit) || b.count - a.count || a.label.localeCompare(b.label, 'zh-CN')).slice(0, 36)
+    .map(({ label, count, unit }) => ({ value: label, label, count, unit }));
   if (tagOptions.length) {
-    const lower = (value) => value.toLowerCase();
-    const tags = chipGroup('标签（可多选）', tagOptions, (value) => state.tags.some((tag) => lower(tag) === lower(value)), (value) => {
-      state.tags = state.tags.some((tag) => lower(tag) === lower(value)) ? state.tags.filter((tag) => lower(tag) !== lower(value)) : [...state.tags, value];
+    const tags = chipGroup('标签（可多选）', tagOptions, hasTag, (value) => {
+      if (hasTag(value)) {
+        state.tags = state.tags.filter((tag) => lower(tag) !== lower(value));
+        delete state.ranges[lower(value)];
+      } else state.tags = [...state.tags, value];
     });
+    const ranges = rangePanel();
+    tags.append(ranges);
+    if (tagOptions.some((option) => option.unit)) tags.append(el('p', { class: 'hint' }, '带单位的是数值标签，选中后可以按范围筛选。'));
     parts.push(tags);
-    syncers.push(tags.sync);
+    syncers.push(tags.sync, ranges.sync);
   }
   const evidence = chipGroup('验证程度', index.taxonomy.evidence.map((item) => ({ value: item.id, label: item.name })),
     (value) => state.evidence === value, (value) => { state.evidence = state.evidence === value ? '' : value; });
   parts.push(evidence);
   syncers.push(evidence.sync);
-  if (cat?.metrics?.length) parts.push(rangeGroup(cat));
+  parts.push(el('p', { class: 'filter-error', id: 'range-error', role: 'alert' }));
   body.replaceChildren(...parts);
+  syncers.forEach((sync) => sync());
 }
 
 function syncRangeInputs() {
@@ -211,7 +247,34 @@ function syncRangeInputs() {
   }
 }
 
-// ---------- results ----------
+// ---------- sorting ----------
+const SORT_MODES = [
+  { id: 'date-desc', label: '最新优先', cmp: (a, b) => (b.date || '').localeCompare(a.date || '') || a.id.localeCompare(b.id) },
+  { id: 'date-asc',  label: '最早优先', cmp: (a, b) => (a.date || '').localeCompare(b.date || '') || a.id.localeCompare(b.id) },
+  { id: 'words-desc',label: '最详尽',   cmp: (a, b) => (b.words || 0) - (a.words || 0) },
+  { id: 'title-asc', label: '标题 A→Z', cmp: (a, b) => a.title.localeCompare(b.title, 'zh-CN') },
+];
+const PINNED_FIRST = (a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+let sortId = 'date-desc';
+
+function sortList(list) {
+  const mode = SORT_MODES.find((m) => m.id === sortId) || SORT_MODES[0];
+  return [...list].sort((a, b) => PINNED_FIRST(a, b) || mode.cmp(a, b));
+}
+
+function buildSortControl() {
+  const wrap = el('div', { class: 'sort-control', role: 'group', 'aria-label': '排序' });
+  for (const mode of SORT_MODES) {
+    const btn = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(mode.id === sortId), dataset: { sort: mode.id } }, mode.label);
+    btn.addEventListener('click', () => {
+      sortId = mode.id;
+      for (const b of wrap.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.sort === sortId));
+      render();
+    });
+    wrap.append(btn);
+  }
+  return wrap;
+}
 function activePills() {
   const cat = findCategory(index, state.category);
   const pills = [];
@@ -222,12 +285,14 @@ function activePills() {
   };
   if (state.q) { const remove = () => { state.q = ''; }; remove.keyword = true; pill(`“${state.q}”`, remove); }
   if (state.function) pill(cat.functions.find((fn) => fn.id === state.function).name, () => { state.function = ''; });
-  for (const tag of state.tags) pill(`#${tag}`, () => { state.tags = state.tags.filter((t) => t !== tag); });
-  if (state.evidence) pill(evidenceName(index, state.evidence), () => { state.evidence = ''; });
-  for (const [key, { min, max }] of Object.entries(state.ranges)) {
-    const metric = cat?.metrics.find((m) => m.key === key);
-    if (metric) pill(`${metric.name} ${min || '…'} – ${max || '…'} ${metric.unit}`, () => { delete state.ranges[key]; });
+  for (const tag of state.tags) {
+    const key = lower(tag);
+    const range = state.ranges[key];
+    const def = rangeTagMap(index).get(key);
+    const label = range && def ? `${def.name} ${range.min || '…'} – ${range.max || '…'} ${def.unit}` : `#${tag}`;
+    pill(label, () => { state.tags = state.tags.filter((t) => t !== tag); delete state.ranges[key]; });
   }
+  if (state.evidence) pill(evidenceName(index, state.evidence), () => { state.evidence = ''; });
   if (pills.length > 1) {
     const clear = el('button', { type: 'button', class: 'clear' }, '清除全部');
     clear.addEventListener('click', () => { state = { ...state, q: '', function: '', evidence: '', tags: [], ranges: {} }; commit(); buildFilters(); });
@@ -246,14 +311,14 @@ function render() {
   $('#page-title').textContent = title;
   $('#scope-kicker').lastChild.textContent = cat ? ` 选型经验 · ${cat.group}` : ' 选型经验';
   document.title = `${title === '选型经验' ? title : `${title} · 选型经验`} · 机你太美`;
-  $('#write-link').href = cat ? `./admin/#/collections/experience-${cat.id}/new` : './admin/';
+  $('#write-link').href = cat ? `./editor/#/collections/experience-${cat.id}/new` : './editor/';
 
   const problem = rangeProblem();
   const error = $('#range-error');
   if (error) error.textContent = problem;
   const words = terms(state.q);
   const pool = scoped();
-  const list = problem ? [] : pool.filter((entry) => matches(entry, words));
+  const list = problem ? [] : sortList(pool.filter((entry) => matches(entry, words)));
   const back = serialize(state);
   const samples = list.filter((entry) => entry.sample).length;
   $('#results-count').replaceChildren(el('b', {}, list.length), ' 篇经验', samples ? ` · 其中 ${samples} 篇示例` : '');
@@ -283,6 +348,10 @@ toggle.addEventListener('click', () => {
   $('#filters').dataset.open = String(open);
   toggle.setAttribute('aria-expanded', String(open));
 });
+
+// 排序控件挂在结果数旁边
+const sortHost = $('#sort-bar');
+if (sortHost) sortHost.append(buildSortControl());
 
 try {
   index = await loadIndex();

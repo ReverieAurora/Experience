@@ -3,11 +3,26 @@
   "summary": "把输入范围、输出峰值和散热空间当作同一组条件。",
   "function": "buck",
   "tags": [
-    "5V",
-    "降压",
-    "Buck",
-    "温升",
-    "DC-DC"
+    {
+      "type": "tag",
+      "name": "5V"
+    },
+    {
+      "type": "tag",
+      "name": "降压"
+    },
+    {
+      "type": "tag",
+      "name": "Buck"
+    },
+    {
+      "type": "tag",
+      "name": "温升"
+    },
+    {
+      "type": "tag",
+      "name": "DC-DC"
+    }
   ],
   "evidence": "none",
   "body": "## 需求与约束\n\n记录输入最低与最高电压、输出电压、持续电流、脉冲电流和实际 PCB 空间。\n\n## 方案与理由\n\n比较各候选芯片在同一工况下的温升、外围器件和参考布局。\n\n## 验证记录\n\n示例；无对应实测。",

@@ -47,7 +47,7 @@ export function savePreference(key, value) {
 
 let indexPromise;
 export function loadIndex() {
-  indexPromise ||= fetch('./data/index.json', { cache: 'no-cache' })
+  indexPromise ||= fetch('/data/index.json', { cache: 'no-cache' })
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
@@ -65,7 +65,8 @@ export function loadIndex() {
 
 let sitePromise;
 export function loadSite() {
-  sitePromise ||= fetch('./site.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  // /site.node.js returns dynamic session data on 热铁盒 platform.
+  sitePromise ||= fetch('/site.node.js').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   return sitePromise;
 }
 
@@ -96,6 +97,18 @@ export function evidenceBadge(index, entry) {
 export function metricText(value) {
   return Number.isInteger(value) ? String(value) : String(+value.toFixed(4));
 }
+/** Range-filterable tag definitions, keyed by lower-case name. */
+export function rangeTagMap(index) {
+  index.rangeTagMap ||= new Map((index.rangeTags || []).map((tag) => [tag.key, tag]));
+  return index.rangeTagMap;
+}
+/** [{ tag, value }] for the numeric tags an entry has values for, in the entry's tag order. */
+export function rangeValues(index, entry) {
+  const map = rangeTagMap(index);
+  return entry.tags.map((name) => name.toLowerCase())
+    .filter((key) => typeof entry.values?.[key] === 'number' && map.has(key))
+    .map((key) => ({ tag: map.get(key), value: entry.values[key] }));
+}
 
 // ---- formatting & urls ----
 export function formatDate(iso) {
@@ -108,11 +121,11 @@ export const pad = (n) => String(n).padStart(2, '0');
 export function recordUrl(id, back) {
   const params = new URLSearchParams({ id });
   if (back) params.set('back', back);
-  return `./record.html?${params}`;
+  return `/record.html?${params}`;
 }
 export function editUrl(entry) {
   const collection = entry.category ? `experience-${entry.category}` : 'projects';
-  return `./admin/#/collections/${collection}/entries/${encodeURIComponent(entry.id)}`;
+  return `/editor/#/collections/${collection}/entries/${encodeURIComponent(entry.id)}`;
 }
 export function safeHttps(raw) {
   try {

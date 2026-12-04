@@ -3,17 +3,44 @@
   "summary": "把单轮扭矩需求、单套驱动的限重和安装空间一起记录。",
   "function": "drive",
   "tags": [
-    "轮速",
-    "底盘",
-    "减速比"
+    {
+      "type": "tag",
+      "name": "轮速"
+    },
+    {
+      "type": "tag",
+      "name": "底盘"
+    },
+    {
+      "type": "tag",
+      "name": "减速比"
+    },
+    {
+      "type": "range",
+      "name": "输出轴持续扭矩",
+      "value": 0.8,
+      "unit": "N·m"
+    },
+    {
+      "type": "range",
+      "name": "单套体积",
+      "value": 105,
+      "unit": "cm³"
+    },
+    {
+      "type": "range",
+      "name": "单套重量",
+      "value": 180,
+      "unit": "g"
+    },
+    {
+      "type": "range",
+      "name": "Kv",
+      "value": 980,
+      "unit": "rpm/V"
+    }
   ],
   "evidence": "none",
-  "metrics": {
-    "torque": 0.8,
-    "volume": 105,
-    "weight": 180,
-    "kv": 980
-  },
   "body": "## 需求与约束\n\n以下数字均按单套驱动记录。还需说明轮径、负载、加速目标和电源条件。\n\n## 验证记录\n\n录入示例；数值均为演示数据。",
   "links": [],
   "author": "",

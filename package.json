@@ -1,0 +1,14 @@
+{
+  "name": "robotics-field-notes",
+  "version": "2.0.0",
+  "description": "机你太美 · 经验库（热铁盒 Serverless 版）",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "preview": "node tools/serve.mjs",
+    "import-accounts": "node tools/import-accounts.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

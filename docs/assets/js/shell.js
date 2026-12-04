@@ -3,24 +3,59 @@ import { $, $$, el, svg, icons, loadSite, readPreference, reducedMotion, savePre
 import { initSearch } from './search.js';
 
 const nav = [
-  ['home', './index.html', '总览'],
-  ['experience', './experience.html', '选型经验'],
-  ['projects', './projects.html', '项目记录'],
-  ['resources', './resources.html', '资料推荐'],
+  ['home', '/index.html', '总览'],
+  ['experience', '/experience.html', '选型经验'],
+  ['projects', '/projects.html', '项目记录'],
+  ['resources', '/resources.html', '资料推荐'],
 ];
 
 function header(page) {
   const searchButton = el('button', { class: 'icon-btn', type: 'button', 'data-search': '', 'aria-label': '搜索（Ctrl K）' },
     svg(icons.search), el('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K'));
   const themeButton = el('button', { class: 'icon-btn theme-btn', type: 'button', 'aria-label': '切换深浅色' }, svg(icons.moon), svg(icons.sun));
-  const write = el('a', { class: 'btn btn-sm write-btn', href: './admin/', 'aria-label': '写经验' }, svg(icons.pen), el('span', {}, '写经验'));
+  const write = el('a', { class: 'btn btn-sm write-btn', href: '/editor/', 'aria-label': '写经验' }, svg(icons.pen), el('span', {}, '写经验'));
+  const adminBtn = el('a', { class: 'btn btn-sm admin-btn', href: '/admin/', 'aria-label': '管理后台', hidden: true }, '管理后台');
+  loadSite().then((site) => { if (site?.admin) adminBtn.hidden = false; });
   return el('div', { class: 'wrap header-inner' },
-    el('a', { class: 'brand', href: './index.html', 'aria-label': '机你太美 · 首页' },
-      el('img', { src: './assets/img/team-logo.svg', width: 486, height: 416, alt: '' }),
+    el('a', { class: 'brand', href: '/index.html', 'aria-label': '机你太美 · 首页' },
+      el('img', { src: '/assets/img/team-logo.svg', width: 486, height: 416, alt: '' }),
       el('span', {}, el('strong', {}, '机你太美'), el('small', {}, 'Robotics Field Notes'))),
     el('nav', { class: 'site-nav', 'aria-label': '主要导航' },
       nav.map(([id, href, label]) => el('a', { href, 'aria-current': id === page || (page === 'record' && id === document.body.dataset.section) ? 'page' : null }, label))),
-    el('div', { class: 'header-actions' }, searchButton, themeButton, write));
+    el('div', { class: 'header-actions' }, searchButton, themeButton, adminBtn, accountButton(), write));
+}
+
+const userIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.3-3.6 4.2-5.4 7.5-5.4s6.2 1.8 7.5 5.4"/></svg>';
+
+/** Account button: who is signed in, admin console link (for admins) and sign out. */
+function accountButton() {
+  const wrap = el('div', { class: 'account', hidden: true });
+  const button = el('button', { class: 'icon-btn', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': '账号' }, svg(userIcon));
+  const menu = el('div', { class: 'account-menu', role: 'menu', hidden: true });
+  wrap.append(button, menu);
+  const close = () => { menu.hidden = true; button.setAttribute('aria-expanded', 'false'); };
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    menu.hidden = !menu.hidden;
+    button.setAttribute('aria-expanded', String(!menu.hidden));
+  });
+  document.addEventListener('click', (event) => { if (!wrap.contains(event.target)) close(); });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
+  loadSite().then((site) => {
+    if (!site.user && !site.admin) return; // static preview without the gateway
+    const who = site.user ? (site.user.name || site.user.username) : `@${site.admin.login}`;
+    const logout = el('button', { type: 'button', role: 'menuitem' }, '退出登录');
+    logout.addEventListener('click', async () => {
+      await fetch('/auth/logout.node.js', { method: 'POST' }).catch(() => {});
+      location.href = '/login';
+    });
+    menu.append(
+      el('p', {}, '已登录', el('b', {}, who)),
+      el('a', { href: '/editor/', role: 'menuitem' }, '编辑后台'),
+      logout);
+    wrap.hidden = false;
+  });
+  return wrap;
 }
 
 function footer() {
@@ -29,7 +64,7 @@ function footer() {
   return el('div', { class: 'wrap footer-inner' },
     el('span', { class: 'latin' }, 'Robotics Field Notes'),
     el('span', {}, '机你太美 · 把赛场经验，留给下一届。'),
-    el('nav', { 'aria-label': '页脚' }, el('a', { href: './admin/' }, '编辑后台'), repo));
+    el('nav', { 'aria-label': '页脚' }, el('a', { href: '/editor/' }, '编辑后台'), repo));
 }
 
 function setTheme(theme) {

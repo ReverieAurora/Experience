@@ -1,0 +1,32 @@
+[Unit]
+Description=机你太美 经验库网关
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fieldnotes
+Group=fieldnotes
+WorkingDirectory=/opt/fieldnotes/repo
+Environment=ENV_FILE=/etc/fieldnotes.env
+Environment=HOME=/opt/fieldnotes
+ExecStart=/usr/bin/env node server/index.mjs
+Restart=always
+RestartSec=2
+StateDirectory=fieldnotes
+StateDirectoryMode=0700
+
+# Hardening: the service may only write to its repository clone and its state directory.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/fieldnotes/repo /var/lib/fieldnotes
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
