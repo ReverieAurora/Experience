@@ -4,10 +4,22 @@
   <meta charset="utf-8">
   <script>(function(){
   document.documentElement.style.visibility="hidden";
-  fetch("/auth/me.node.js",{credentials:"include"}).then(function(r){return r.ok?r.json():{user:null}}).then(function(d){
+  var _AK="rfn.auth",_AT=60000;
+  function _ap(d){
     if(!d.user){location.replace("/login.html?next="+encodeURIComponent(location.pathname+location.search));}
     else{document.documentElement.style.visibility="";}
-  }).catch(function(){document.documentElement.style.visibility="";});
+  }
+  try{
+    var _ac=JSON.parse(sessionStorage.getItem(_AK)||"null");
+    if(_ac&&Date.now()-_ac.t<_AT){_ap(_ac.d);return;}
+  }catch(e){}
+  fetch("/auth/me.node.js",{credentials:"include"})
+    .then(function(r){return r.ok?r.json():{user:null};})
+    .then(function(d){
+      try{sessionStorage.setItem(_AK,JSON.stringify({d:d,t:Date.now()}));}catch(e){}
+      _ap(d);
+    })
+    .catch(function(){document.documentElement.style.visibility="";});
 })();</script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>选型经验 · 机你太美</title>

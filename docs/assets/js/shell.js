@@ -47,6 +47,7 @@ function accountButton() {
     const logout = el('button', { type: 'button', role: 'menuitem' }, '退出登录');
     logout.addEventListener('click', async () => {
       await fetch('/auth/logout.node.js', { method: 'POST' }).catch(() => {});
+      try { sessionStorage.removeItem('rfn.auth'); } catch (e) {}
       location.href = '/login';
     });
     menu.append(
