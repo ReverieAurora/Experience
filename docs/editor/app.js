@@ -526,46 +526,205 @@ function viewEdit() {
 }
 
 
-// ── Taxonomy (site settings) ──────────────────────────────────────────────────
+// ── Taxonomy (site settings) ─────────────────────────────────────────
+
+// Generate a slug from a name (keeps Chinese, lowercases ASCII)
+function toSlug(text) {
+  return String(text || '').trim().toLowerCase()
+    .replace(/\s+/g, '-').replace(/[^a-z0-9\u4e00-\u9fff-]+/g, '').replace(/-+/g, '-') || 'item';
+}
+
+// Click-to-edit inline text
+function inlineEdit(value, onChange, placeholder) {
+  const span = el('span', { class: 'tx-edit', tabindex: '0', title: '点击编辑' }, value || placeholder || '');
+  if (!value) span.classList.add('tx-placeholder');
+  const activate = () => {
+    const inp = el('input', { class: 'tx-edit-input', value: value || '' });
+    if (placeholder) inp.placeholder = placeholder;
+    const commit = () => {
+      const v = inp.value.trim();
+      if (v) { value = v; onChange(v); }
+      span.textContent = value || placeholder || '';
+      span.classList.toggle('tx-placeholder', !value);
+      inp.replaceWith(span);
+    };
+    inp.addEventListener('blur', commit);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') inp.blur(); });
+    span.replaceWith(inp);
+    inp.focus(); inp.select();
+  };
+  span.addEventListener('click', activate);
+  span.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
+  return span;
+}
+
+// Render a mutable list of {id, name} objects
+function idNameListEditor(items, onDirty, namePlaceholder) {
+  const list = el('div', { class: 'tx-list' });
+  const refresh = () => {
+    list.replaceChildren(...items.map((item, i) => {
+      const row = el('div', { class: 'tx-row' },
+        el('span', { class: 'tx-no' }, String(i + 1)),
+        inlineEdit(item.name, (v) => { item.name = v; item.id = item.id || toSlug(v); onDirty(); }, namePlaceholder || '名称'),
+        el('span', { class: 'tx-id' }, item.id || '—'),
+        el('button', { class: 'tx-del', type: 'button', title: '删除' }, '×'));
+      row.querySelector('.tx-del').addEventListener('click', () => { items.splice(i, 1); refresh(); onDirty(); });
+      return row;
+    }));
+    if (!items.length) list.appendChild(el('p', { class: 'ed-help' }, '（空列表）'));
+  };
+  refresh();
+  return list;
+}
+
+// Render rangePresets (name / unit / hint)
+function rangePresetsEditor(presets, onDirty) {
+  const wrap = el('div', { class: 'tx-presets' });
+  const refresh = () => {
+    wrap.replaceChildren(...presets.map((p, i) => {
+      const row = el('div', { class: 'tx-preset-row' },
+        inlineEdit(p.name, (v) => { p.name = v; onDirty(); }, '参数名'),
+        inlineEdit(p.unit, (v) => { p.unit = v; onDirty(); }, '单位'),
+        inlineEdit(p.hint, (v) => { p.hint = v; onDirty(); }, '提示（可选）'),
+        el('button', { class: 'tx-del', type: 'button' }, '×'));
+      row.querySelector('.tx-del').addEventListener('click', () => { presets.splice(i, 1); refresh(); onDirty(); });
+      return row;
+    }));
+    const addBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加参数');
+    addBtn.addEventListener('click', () => { presets.push({ name: '', unit: '', hint: '' }); refresh(); onDirty(); });
+    wrap.appendChild(addBtn);
+  };
+  refresh();
+  return wrap;
+}
+
+// One category card
+function categoryCard(cat, onDelete, onDirty) {
+  let open = false;
+  const card = el('div', { class: 'tx-card' });
+  const render = () => {
+    const header = el('div', { class: 'tx-card-header' },
+      el('button', { class: 'tx-toggle', type: 'button' }, open ? '▾' : '▸'),
+      inlineEdit(cat.name, (v) => { cat.name = v; cat.id = cat.id && cat.id !== toSlug(cat.name) ? cat.id : toSlug(v); onDirty(); }, '分类名'),
+      el('span', { class: 'tx-group-wrap' },
+        el('span', { class: 'tx-label' }, '组：'),
+        inlineEdit(cat.group, (v) => { cat.group = v; onDirty(); }, '组名')),
+      el('span', { class: 'tx-id' }, cat.id || '—'),
+      el('button', { class: 'tx-del', type: 'button', title: '删除分类' }, '×'));
+
+    header.querySelector('.tx-toggle').addEventListener('click', () => { open = !open; render(); });
+    header.querySelector('.tx-del').addEventListener('click', onDelete);
+
+    if (!open) { card.replaceChildren(header); return; }
+
+    const fnLabelRow = el('div', { class: 'tx-detail-row' },
+      el('span', { class: 'tx-label' }, '功能标签：'),
+      inlineEdit(cat.functionLabel, (v) => { cat.functionLabel = v; onDirty(); }, '如“机构功能”'));
+
+    const fnsList = idNameListEditor(cat.functions, onDirty, '功能名');
+    const addFnBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加功能项');
+    addFnBtn.addEventListener('click', () => {
+      cat.functions.push({ id: '', name: '' });
+      card.replaceChildren(); render(); onDirty();
+    });
+
+    const presetsWrap = rangePresetsEditor(cat.rangePresets, onDirty);
+
+    card.replaceChildren(
+      header,
+      fnLabelRow,
+      el('div', { class: 'tx-sub-head' }, '功能项'),
+      fnsList, addFnBtn,
+      el('div', { class: 'tx-sub-head' }, '量化参数预设'),
+      presetsWrap,
+    );
+  };
+  render();
+  return card;
+}
 
 function viewSiteSettings() {
-  let taxoText = JSON.stringify(state.taxonomy || {}, null, 2);
-  let parseError = '';
+  const taxo = JSON.parse(JSON.stringify(state.taxonomy || { categories: [], evidence: [], projectStatus: [] }));
   const statusEl = el('span', { class: 'ed-status' });
+  let dirty = false;
+  const onDirty = () => { dirty = true; };
 
-  const ta = el('textarea', { class: 'input', rows: '30', style: 'font-family:var(--mono);font-size:13px;resize:vertical' }, taxoText);
-  ta.addEventListener('input', () => {
-    taxoText = ta.value;
-    try { JSON.parse(taxoText); parseError = ''; ta.style.borderColor = ''; }
-    catch (e) { parseError = e.message; ta.style.borderColor = '#c24a3a'; }
+  const catList = el('div', { class: 'tx-cards' });
+  const refreshCats = () => {
+    catList.replaceChildren(...taxo.categories.map((cat, i) =>
+      categoryCard(cat, () => { taxo.categories.splice(i, 1); refreshCats(); onDirty(); }, onDirty)));
+  };
+  refreshCats();
+
+  const addCatBtn = el('button', { class: 'btn btn-sm', type: 'button' }, '+ 新建分类');
+  addCatBtn.addEventListener('click', () => {
+    taxo.categories.push({ id: '', name: '', group: '', functionLabel: '功能', functions: [{ id: 'other', name: '其他' }], rangePresets: [] });
+    refreshCats(); onDirty();
   });
 
-  const saveBtn = el('button', { class: 'btn', type: 'button' }, '\u4fdd\u5b58\u5206\u7c7b\u8bbe\u7f6e');
+  const evidenceList = idNameListEditor(taxo.evidence, onDirty, '验证方式名');
+  const addEvidBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加验证方式');
+  addEvidBtn.addEventListener('click', () => { taxo.evidence.push({ id: '', name: '' }); refreshEvidence(); onDirty(); });
+  const refreshEvidence = () => {
+    evidenceList.replaceChildren(...idNameListEditor(taxo.evidence, onDirty, '验证方式名').childNodes);
+  };
+
+  const statusList = simpleStringList(taxo.projectStatus, onDirty);
+  const refreshStatus = () => {
+    statusList.replaceChildren(...simpleStringList(taxo.projectStatus, onDirty).childNodes);
+  };
+  const addStatusBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加状态');
+  addStatusBtn.addEventListener('click', () => { taxo.projectStatus.push(''); refreshStatus(); onDirty(); });
+
+  const saveBtn = el('button', { class: 'btn', type: 'button' }, '保存分类设置');
   saveBtn.addEventListener('click', async () => {
-    if (parseError) { alert('JSON \u683c\u5f0f\u9519\u8bef\uff1a' + parseError); return; }
     try {
-      statusEl.textContent = '\u4fdd\u5b58\u4e2d\u2026'; statusEl.className = 'ed-status';
+      statusEl.textContent = '保存中…'; statusEl.className = 'ed-status';
+      // Fill in any missing ids
+      for (const cat of taxo.categories) { if (!cat.id) cat.id = toSlug(cat.name); for (const fn of cat.functions) { if (!fn.id) fn.id = toSlug(fn.name); } }
+      for (const ev of taxo.evidence) { if (!ev.id) ev.id = toSlug(ev.name); }
+      const text = JSON.stringify(taxo, null, 2);
       const { sha } = await ghReadFile('docs/content/taxonomy.json').catch(() => ({ sha: null }));
-      await ghWriteFile('docs/content/taxonomy.json', taxoText, sha, 'taxonomy: update categories');
-      state.taxonomy = JSON.parse(taxoText);
-      statusEl.textContent = '\u5df2\u4fdd\u5b58'; statusEl.className = 'ed-status ok';
-      setTimeout(() => { if (statusEl.textContent === '\u5df2\u4fdd\u5b58') statusEl.textContent = ''; }, 3000);
+      await ghWriteFile('docs/content/taxonomy.json', text, sha, 'taxonomy: update categories');
+      state.taxonomy = JSON.parse(text);
+      dirty = false;
+      statusEl.textContent = '已保存'; statusEl.className = 'ed-status ok';
+      setTimeout(() => { if (statusEl.textContent === '已保存') statusEl.textContent = ''; }, 3000);
     } catch (err) {
-      statusEl.textContent = '\u5931\u8d25\uff1a' + err.message; statusEl.className = 'ed-status err';
+      statusEl.textContent = '失败：' + err.message; statusEl.className = 'ed-status err';
     }
   });
 
   return el('div', {},
     el('div', { class: 'ed-head' },
-      el('h1', {}, '\u5206\u7c7b\u4e0e\u53c2\u6570'),
+      el('h1', {}, '分类与参数'),
       el('span', { class: 'spacer' }),
       statusEl, saveBtn,
-      el('p', { class: 'hint' }, '\u7f16\u8f91 taxonomy.json\uff0c\u4fdd\u5b58\u540e\u91cd\u65b0\u6784\u5efa\u7d22\u5f15\uff08\u7ea61\u5206\u949f\u751f\u6548\uff09')),
+      el('p', { class: 'hint' }, '保存后重新构建索引（约1分钟生效）')),
     el('div', { class: 'ed-panel', style: 'max-width:900px' },
-      el('div', { class: 'ed-field' },
-        el('span', {}, 'taxonomy.json'),
-        ta,
-        el('span', { class: 'ed-help' }, 'JSON \u683c\u5f0f\uff0c\u4fee\u6539 categories \u6570\u7ec4\u589e\u5220\u5206\u7c7b\uff0c\u4fee\u6539 evidence \u589e\u5220\u9a8c\u8bc1\u65b9\u5f0f\u3002'))));
+      el('h2', { class: 'tx-section' }, '经验分类'),
+      catList, addCatBtn,
+      el('h2', { class: 'tx-section' }, '验证方式'),
+      evidenceList, addEvidBtn,
+      el('h2', { class: 'tx-section' }, '项目状态'),
+      statusList, addStatusBtn));
+}
+
+// Render a mutable list of plain strings
+function simpleStringList(items, onDirty) {
+  const list = el('div', { class: 'tx-list' });
+  const refresh = () => {
+    list.replaceChildren(...items.map((item, i) => {
+      const row = el('div', { class: 'tx-row' },
+        el('span', { class: 'tx-no' }, String(i + 1)),
+        inlineEdit(item, (v) => { items[i] = v; onDirty(); }, '状态名'),
+        el('button', { class: 'tx-del', type: 'button' }, '×'));
+      row.querySelector('.tx-del').addEventListener('click', () => { items.splice(i, 1); refresh(); onDirty(); });
+      return row;
+    }));
+  };
+  refresh();
+  return list;
 }
 
 // ── Shell / render ────────────────────────────────────────────────────────────

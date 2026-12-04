@@ -145,3 +145,40 @@
   .ed-item { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .ed-item .no, .ed-item .meta { display: none; }
 }
+
+/* ── Taxonomy visual editor ─────────────────────────────────────────── */
+.tx-section { margin: 24px 0 10px; font: 600 15px/1.4 var(--sans, sans-serif); }
+.tx-section:first-child { margin-top: 0; }
+
+.tx-cards { display: grid; gap: 10px; }
+
+.tx-card { border: 1px solid var(--line, #d8d4cc); border-radius: 10px; background: var(--bg-raised, #faf8f4); overflow: hidden; }
+.tx-card-header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; flex-wrap: wrap; }
+.tx-toggle { background: none; border: none; cursor: pointer; color: var(--muted, #777); font-size: 14px; padding: 2px 4px; }
+.tx-del { background: none; border: none; cursor: pointer; color: #c24a3a; font-size: 16px; line-height: 1; padding: 4px 6px; border-radius: 4px; opacity: .5; }
+.tx-del:hover { opacity: 1; background: rgb(194 74 58 / .1); }
+
+.tx-detail-row { padding: 4px 14px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.tx-sub-head { padding: 12px 14px 4px; font: 600 12px/1.4 var(--sans, sans-serif); color: var(--muted, #777); letter-spacing: .04em; }
+.tx-card .tx-list, .tx-card .tx-presets, .tx-card .tx-add-sm { margin: 4px 14px 12px; }
+.tx-card > .tx-sub-head:nth-of-type(n+2) { border-top: 1px solid var(--line, #eee); margin-top: 8px; padding-top: 12px; }
+
+.tx-list { display: grid; gap: 6px; }
+.tx-row, .tx-preset-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tx-row { padding: 4px 8px; border: 1px solid var(--line, #e5e1d8); border-radius: 8px; background: var(--surface, #fff); }
+.tx-no { color: var(--faint, #999); font: 12px/1 var(--mono, monospace); min-width: 18px; text-align: right; }
+
+.tx-presets { display: grid; gap: 6px; }
+.tx-preset-row { padding: 4px 8px; border: 1px dashed var(--line, #e5e1d8); border-radius: 8px; }
+
+.tx-edit { display: inline-block; min-width: 60px; padding: 2px 6px; border-radius: 5px; cursor: text; border-bottom: 1px dashed var(--line-strong, #ccc); min-height: 22px; }
+.tx-edit:hover { background: var(--accent-soft, rgb(219 187 139 / .1)); }
+.tx-placeholder { color: var(--faint, #aaa); font-style: italic; }
+.tx-edit-input { padding: 2px 6px; border: 1px solid var(--accent, #dbbb8b); border-radius: 5px; font: inherit; background: var(--surface, #fff); color: inherit; min-width: 100px; }
+
+.tx-id { font: 11px/1.4 var(--mono, monospace); color: var(--faint, #999); background: var(--spot, rgb(0 0 0 / .04)); padding: 1px 6px; border-radius: 4px; }
+.tx-label { font: 12px/1.4 var(--sans, sans-serif); color: var(--muted, #777); }
+.tx-group-wrap { display: inline-flex; align-items: baseline; gap: 4px; }
+
+.tx-add-sm { margin-top: 8px; font: 13px/1 var(--sans, sans-serif); color: var(--accent, #8a6d3b); background: none; border: 1px dashed var(--line-strong, #ccc); border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+.tx-add-sm:hover { border-color: var(--accent, #8a6d3b); background: var(--accent-soft, rgb(219 187 139 / .08)); }
