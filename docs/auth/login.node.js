@@ -52,13 +52,7 @@ async function main() {
     config.sessionSecret,
   );
   // maxAge in ms (Express/热铁盒 convention)
-  res.cookie('__Host-fn_session', token, {
-    maxAge: maxAge,
-    httpOnly: true,
-    secure: true,
-    sameSite: 'Lax',
-    path: '/',
-  });
+  setCookies([hostCookie('__Host-fn_session', token, maxAge)]);
 
   // Safe redirect: only same-site paths
   let next = String(form.next || '/');

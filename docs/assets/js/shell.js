@@ -13,7 +13,7 @@ function header(page) {
   const searchButton = el('button', { class: 'icon-btn', type: 'button', 'data-search': '', 'aria-label': '搜索（Ctrl K）' },
     svg(icons.search), el('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K'));
   const themeButton = el('button', { class: 'icon-btn theme-btn', type: 'button', 'aria-label': '切换深浅色' }, svg(icons.moon), svg(icons.sun));
-  const write = el('a', { class: 'btn btn-sm write-btn', href: '/editor/', 'aria-label': '写经验' }, svg(icons.pen), el('span', {}, '写经验'));
+  const write = el('a', { class: 'btn btn-sm write-btn', href: '/editor/', target: '_blank', rel: 'noopener', 'aria-label': '写经验' }, svg(icons.pen), el('span', {}, '写经验'));
   const adminBtn = el('a', { class: 'btn btn-sm admin-btn', href: '/admin/', 'aria-label': '管理后台', hidden: true }, '管理后台');
   loadSite().then((site) => { if (site?.admin) adminBtn.hidden = false; });
   return el('div', { class: 'wrap header-inner' },
@@ -51,7 +51,7 @@ function accountButton() {
     });
     menu.append(
       el('p', {}, '已登录', el('b', {}, who)),
-      el('a', { href: '/editor/', role: 'menuitem' }, '编辑后台'),
+      el('a', { href: '/editor/', target: '_blank', rel: 'noopener', role: 'menuitem' }, '编辑后台'),
       logout);
     wrap.hidden = false;
   });
@@ -64,7 +64,7 @@ function footer() {
   return el('div', { class: 'wrap footer-inner' },
     el('span', { class: 'latin' }, 'Robotics Field Notes'),
     el('span', {}, '机你太美 · 把赛场经验，留给下一届。'),
-    el('nav', { 'aria-label': '页脚' }, el('a', { href: '/editor/' }, '编辑后台'), repo));
+    el('nav', { 'aria-label': '页脚' }, el('a', { href: '/editor/', target: '_blank', rel: 'noopener' }, '编辑后台'), repo));
 }
 
 function setTheme(theme) {

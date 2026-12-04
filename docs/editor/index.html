@@ -2,7 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <script>(function(){var c=document.cookie;if(!c.includes("__Host-fn_session=")&&!c.includes("fn_session="))location.replace("/login.html?next="+encodeURIComponent(location.pathname+location.search))})();</script>
+  <script>(function(){
+  document.documentElement.style.visibility="hidden";
+  fetch("/auth/me.node.js",{credentials:"include"}).then(function(r){return r.ok?r.json():{user:null}}).then(function(d){
+    if(!d.user){location.replace("/login.html?next="+encodeURIComponent(location.pathname+location.search));}
+    else{document.documentElement.style.visibility="";}
+  }).catch(function(){document.documentElement.style.visibility="";});
+})();</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>编辑后台 · 机你太美</title>

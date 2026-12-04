@@ -22,6 +22,7 @@
         <h1>账号管理</h1>
         <p id="admin-who">为队员分配登录账号。停用或重置密码后，对方已有的登录会立即失效。</p>
       </div>
+      <a class="btn btn-quiet" href="/index.html">← 返回总览</a>
     </header>
 
     <section class="console-grid">
@@ -41,6 +42,15 @@
         <dl class="status-list" id="status"><div><dt>状态</dt><dd>读取中…</dd></div></dl>
         <button class="btn btn-quiet btn-sm" type="button" id="sync-now">立即同步</button>
       </div>
+    </section>
+
+    <section class="panel" aria-labelledby="taxonomy-title">
+      <div class="panel-head">
+        <h2 id="taxonomy-title">内容分类</h2>
+        <a class="btn btn-quiet btn-sm" href="/editor/" target="_blank" rel="noopener" id="taxonomy-edit">在编辑器中修改 ↗</a>
+      </div>
+      <p class="panel-desc">分类决定经验按什么结构归档。在编辑器后台「站点设置 → 分类与参数」里增删；改完保存后会自动重新构建索引，约一分钟后生效。</p>
+      <div id="taxonomy-list" class="taxonomy-list">读取中…</div>
     </section>
 
     <section class="panel" aria-labelledby="users-title">

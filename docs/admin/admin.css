@@ -37,3 +37,12 @@
 @media (max-width: 900px) {
   .console-grid, .console-form { grid-template-columns: 1fr; }
 }
+
+/* Taxonomy panel */
+.panel-desc { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.taxonomy-list { display: grid; gap: 12px; }
+.taxonomy-group { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: start; }
+.taxonomy-group-name { color: var(--muted); font-size: 13px; font-weight: 600; padding-top: 5px; }
+.taxonomy-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.taxonomy-chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--bg-raised); color: var(--ink-2); font-size: 13px; }
+.taxonomy-chip:hover { border-color: var(--ink); color: var(--ink); }

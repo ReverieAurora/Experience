@@ -2,7 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <script>(function(){var c=document.cookie;if(!c.includes("__Host-fn_session=")&&!c.includes("fn_session="))location.replace("/login.html?next="+encodeURIComponent(location.pathname+location.search))})();</script>
+  <script>(function(){
+  document.documentElement.style.visibility="hidden";
+  fetch("/auth/me.node.js",{credentials:"include"}).then(function(r){return r.ok?r.json():{user:null}}).then(function(d){
+    if(!d.user){location.replace("/login.html?next="+encodeURIComponent(location.pathname+location.search));}
+    else{document.documentElement.style.visibility="";}
+  }).catch(function(){document.documentElement.style.visibility="";});
+})();</script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>机你太美 · 机器人战队经验库</title>
   <meta name="description" content="机器人战队的项目交接和选型经验库：按机构用途和参数范围查经验，找到可复用的项目。">
@@ -31,11 +37,11 @@
           </svg>
           <div class="hero-actions">
             <a class="btn" href="./experience.html">查选型经验 <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="btn btn-quiet" href="./editor/">写一篇经验</a>
+            <a class="btn btn-quiet" href="./editor/" target="_blank" rel="noopener">写一篇经验</a>
           </div>
         </div>
         <figure class="hero-art">
-          <img src="./assets/img/robocon-inscription.svg#ink-outlines" width="693" height="410" fetchpriority="high"
+          <img src="./assets/img/robocon-inscription-ink.svg" width="693" height="410" fetchpriority="high"
             alt="ROBOCON 手写寄语：全国大学生机器人大赛为国家培养了大量的科技人才。让我们一起把大赛办得更好。">
           <figcaption>— ROBOCON</figcaption>
         </figure>
@@ -78,7 +84,7 @@
       </div>
       <div class="cta-band">
         <div><h3>有一条值得留下的经验？</h3><p>五分钟写完一篇。写错了也没关系，每次修改都有记录，可以回退。</p></div>
-        <a class="btn" href="./editor/">打开编辑后台 <span class="arrow" aria-hidden="true">→</span></a>
+        <a class="btn" href="./editor/" target="_blank" rel="noopener">打开编辑后台 <span class="arrow" aria-hidden="true">→</span></a>
       </div>
     </section>
   </main>

@@ -319,6 +319,8 @@ body[data-page="home"] .site-header:not(.is-scrolled) { position: fixed; inset: 
 .hero h1 .soft { color: var(--muted); font-weight: 300; }
 .hero-lead { max-width: 25em; color: var(--muted); font-size: clamp(15px, 1.25vw, 18px); line-height: 1.85; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 40px; }
+.hero-watermark { position: absolute; bottom: 5%; left: 2%; width: 46%; opacity: .045; pointer-events: none; color: var(--ink); z-index: 0; }
+.hero-copy { position: relative; z-index: 1; }
 .hero-art { position: relative; }
 .hero-art img { width: 100%; height: auto; filter: var(--inscription-filter); }
 .hero-art figcaption { margin-top: 14px; color: var(--faint); font: italic 14px/1.4 var(--latin); text-align: right; }

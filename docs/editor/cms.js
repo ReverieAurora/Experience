@@ -8,7 +8,7 @@
     return response.json();
   };
   const [site, taxonomy, index] = await Promise.all([
-    load('../site.json'), load('../content/taxonomy.json'), load('../data/index.json').catch(() => null),
+    load('/site.node.js'), load('../content/taxonomy.json'), load('../data/index.json').catch(() => null),
   ]);
   const base = site.basePath || '/';
   const siteUrl = new URL(base, location.origin).href.replace(/\/$/, '');

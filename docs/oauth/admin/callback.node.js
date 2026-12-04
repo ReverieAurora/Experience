@@ -106,12 +106,10 @@ async function main() {
     { gh: ghUser.login, n: ghUser.name || '', e: Date.now() + adminMaxAge },
     config.sessionSecret,
   );
-  res.cookie('__Host-fn_admin', adminToken, {
-    maxAge: adminMaxAge, httpOnly: true, secure: true, sameSite: 'Lax', path: '/',
-  });
 
   // Reader session cookie — admins need this to access site content
   const user = await ensureReaderAccount(ghLogin, ghUser.name || ghUser.login);
+  const cookies = [hostCookie('__Host-fn_admin', adminToken, adminMaxAge)];
   if (user && !user.disabled) {
     await touchLogin(user.username);
     const sessionMaxAge = config.sessionDays * 86_400_000;
@@ -119,12 +117,13 @@ async function main() {
       { u: user.username, v: user.version, e: Date.now() + sessionMaxAge },
       config.sessionSecret,
     );
-    res.cookie('__Host-fn_session', sessionToken, {
-      maxAge: sessionMaxAge, httpOnly: true, secure: true, sameSite: 'Lax', path: '/',
-    });
+    cookies.push(hostCookie('__Host-fn_session', sessionToken, sessionMaxAge));
   }
-
-  res.redirect(safeNext(saved.next));
+  setCookies(cookies);
+  // 用 HTML meta refresh 跳转，确保 Set-Cookie 和跳转在同一个响应里一起发出。
+  const dest = safeNext(saved.next);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  document.write(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${dest}"><title>跳转中…</title><p>正在跳转，请稍候…</p>`);
 }
 
 main().catch((err) => {

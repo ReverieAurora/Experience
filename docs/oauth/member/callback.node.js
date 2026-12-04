@@ -22,7 +22,6 @@ async function exchangeToken(code) {
       code,
       redirect_uri: `${config.publicUrl}/oauth/member/callback.node.js`,
     }),
-    signal: AbortSignal.timeout(15_000),
   }).catch(() => null);
   const data = response && await response.json().catch(() => null);
   if (!data?.access_token) throw new Error('无法从 GitHub 获取令牌，请稍后重试。');
@@ -36,7 +35,6 @@ async function getGithubUser(token) {
       Accept: 'application/vnd.github+json',
       'User-Agent': 'robotics-field-notes',
     },
-    signal: AbortSignal.timeout(15_000),
   });
   if (!r.ok) throw new Error('无法读取 GitHub 账号信息。');
   return r.json();
@@ -123,24 +121,23 @@ async function main() {
     { u: user.username, v: user.version, e: Date.now() + maxAge },
     config.sessionSecret,
   );
-  res.cookie('__Host-fn_session', sessionToken, {
-    maxAge, httpOnly: true, secure: true, sameSite: 'Lax', path: '/',
-  });
 
   // Also grant admin cookie if this GitHub user is an admin
   const isAdmin = config.github.admins.includes(ghLogin);
+  const cookies = [hostCookie('__Host-fn_session', sessionToken, maxAge)];
   if (isAdmin) {
     const adminMaxAge = config.adminHours * 3_600_000;
     const adminToken = await seal(
       { gh: ghUser.login, n: ghName, e: Date.now() + adminMaxAge },
       config.sessionSecret,
     );
-    res.cookie('__Host-fn_admin', adminToken, {
-      maxAge: adminMaxAge, httpOnly: true, secure: true, sameSite: 'Lax', path: '/',
-    });
+    cookies.push(hostCookie('__Host-fn_admin', adminToken, adminMaxAge));
   }
-
-  res.redirect(safeNext(saved.next));
+  setCookies(cookies);
+  // 用 HTML meta refresh 跳转，确保 Set-Cookie 和跳转在同一个响应里一起发出。
+  const dest = safeNext(saved.next);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  document.write(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${dest}"><title>跳转中…</title><p>正在跳转，请稍候…</p>`);
 }
 
 main().catch((err) => {

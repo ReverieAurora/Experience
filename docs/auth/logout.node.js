@@ -2,8 +2,10 @@
 require('_lib/config.node.js');
 
 async function main() {
-  res.cookie('__Host-fn_session', '', { maxAge: 0, httpOnly: true, secure: true, sameSite: 'Lax', path: '/' });
-  res.cookie('__Host-fn_admin', '', { maxAge: 0, httpOnly: true, secure: true, sameSite: 'Lax', path: '/' });
+  setCookies([
+    hostCookie('__Host-fn_session', '', 0),
+    hostCookie('__Host-fn_admin', '', 0),
+  ]);
   return res.json({ ok: true });
 }
 

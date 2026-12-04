@@ -142,3 +142,26 @@ try {
 } catch (error) {
   tbody.replaceChildren(el('tr', {}, el('td', { colspan: 6, class: 'empty' }, error.message)));
 }
+
+// Load taxonomy categories
+(async () => {
+  const container = $('#taxonomy-list');
+  try {
+    const res = await fetch('/content/taxonomy.json', { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const taxonomy = await res.json();
+    const groups = {};
+    for (const cat of taxonomy.categories || []) {
+      (groups[cat.group] = groups[cat.group] || []).push(cat);
+    }
+    const chips = Object.entries(groups).map(([group, cats]) =>
+      el('div', { class: 'taxonomy-group' },
+        el('span', { class: 'taxonomy-group-name' }, group),
+        el('div', { class: 'taxonomy-chips' },
+          ...cats.map((cat) =>
+            el('span', { class: 'taxonomy-chip', title: `${cat.functions.length} 个功能` }, cat.name)))));
+    container.replaceChildren(...chips);
+  } catch {
+    container.textContent = '读取失败，请刷新重试。';
+  }
+})();

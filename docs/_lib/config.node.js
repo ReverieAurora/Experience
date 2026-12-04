@@ -25,4 +25,18 @@ function dbKey(prefix, value) {
 // 保持向后兼容：之前是异步读 KV，现在直接返回（await 一个非 Promise 值是合法的）。
 function loadConfig() { return config; }
 
-module.exports = { config, oauthReady, isRuntimeExit, dbKey, loadConfig };
+/**
+ * 手动拼 __Host- Cookie，完全控制每个属性。
+ * maxAgeMs 为毫秒；0 表示删除。
+ */
+function hostCookie(name, value, maxAgeMs) {
+  const maxAge = Math.max(0, Math.floor(maxAgeMs / 1000));
+  return `${name}=${encodeURIComponent(value)}; Max-Age=${maxAge}; Path=/; Secure; HttpOnly; SameSite=Lax`;
+}
+
+/** 写入一组 Set-Cookie 头（直接覆盖，callback 里只调用一次）。 */
+function setCookies(cookieStrings) {
+  res.setHeader('Set-Cookie', cookieStrings);
+}
+
+module.exports = { config, oauthReady, isRuntimeExit, dbKey, loadConfig, hostCookie, setCookies };
