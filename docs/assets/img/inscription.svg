@@ -14,6 +14,9 @@
     }
     @keyframes draw-ink { to { stroke-dashoffset: 0; } }
     @keyframes finish-ink { from { opacity: 0; } to { opacity: 1; } }
+    @media (prefers-color-scheme: dark) {
+      #ink-outlines { fill: rgb(236 232 225 / .88); }
+    }
   </style>
   <defs>
     <mask id="ink-reveal" x="68" y="43" width="693" height="410" maskUnits="userSpaceOnUse">
