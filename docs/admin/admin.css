@@ -36,6 +36,12 @@
 .secret-box code { font: 600 18px/1.4 var(--mono); letter-spacing: .04em; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   .console-grid, .console-form { grid-template-columns: 1fr; }
+  .taxonomy-group { grid-template-columns: 1fr; }
+  .taxonomy-group-name { padding-top: 0; }
+}
+@media (max-width: 600px) {
+  .users th:nth-child(4), .users td:nth-child(4),
+  .users th:nth-child(5), .users td:nth-child(5) { display: none; }
 }
 
 /* Taxonomy panel */

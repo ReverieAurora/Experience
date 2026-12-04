@@ -51,6 +51,7 @@ function accountButton() {
     });
     menu.append(
       el('p', {}, '已登录', el('b', {}, who)),
+      ...(site.admin ? [el('a', { href: '/admin/', role: 'menuitem' }, '管理后台')] : []),
       el('a', { href: '/editor/', target: '_blank', rel: 'noopener', role: 'menuitem' }, '编辑后台'),
       logout);
     wrap.hidden = false;
