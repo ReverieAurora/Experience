@@ -1,0 +1,89 @@
+# Netlify configuration — static site + serverless auth functions.
+# See: https://docs.netlify.com/configure-builds/file-based-configuration/
+
+[build]
+  # Build command: generate content index from docs/content/**
+  command = "node tools/build.mjs"
+  # Serve static files from docs/
+  publish = "docs"
+  # Netlify Functions directory
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# ── Functions ────────────────────────────────────────────────────────────────
+# ESM support for all functions
+[functions]
+  node_bundler = "esbuild"
+
+# ── Redirects ────────────────────────────────────────────────────────────────
+# Legacy .node.js URLs → new /api/ paths (for any cached links or old bookmarks)
+[[redirects]]
+  from = "/site.node.js"
+  to = "/api/site"
+  status = 301
+
+[[redirects]]
+  from = "/auth/me.node.js"
+  to = "/api/auth/me"
+  status = 301
+
+[[redirects]]
+  from = "/auth/logout.node.js"
+  to = "/api/auth/logout"
+  status = 301
+
+[[redirects]]
+  from = "/oauth/member/start.node.js"
+  to = "/api/oauth/member/start"
+  status = 301
+
+[[redirects]]
+  from = "/oauth/member/callback.node.js"
+  to = "/api/oauth/member/callback"
+  status = 301
+
+[[redirects]]
+  from = "/oauth/admin/start.node.js"
+  to = "/api/oauth/admin/start"
+  status = 301
+
+[[redirects]]
+  from = "/oauth/admin/callback.node.js"
+  to = "/api/oauth/admin/callback"
+  status = 301
+
+[[redirects]]
+  from = "/oauth/editor/start.node.js"
+  to = "/api/oauth/editor/start"
+  status = 301
+
+[[redirects]]
+  from = "/oauth/editor/callback.node.js"
+  to = "/api/oauth/editor/callback"
+  status = 301
+
+# ── Headers ──────────────────────────────────────────────────────────────────
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/content/*"
+  [headers.values]
+    Cache-Control = "public, max-age=60, stale-while-revalidate=300"
+
+[[headers]]
+  for = "/api/*"
+  [headers.values]
+    Cache-Control = "no-store"

@@ -4,13 +4,10 @@ import { initShell } from '/assets/js/shell.js';
 initShell('admin');
 
 async function loadStatus() {
-  const data = await fetch('/api/admin/status.node.js', { credentials: 'include' })
-    .then((r) => {
-      if (r.status === 401) { location.href = '/oauth/admin/start.node.js?next=/admin/'; throw new Error(); }
-      return r.json();
-    });
+  // Status is derived from the site config (no dedicated endpoint needed).
+  const data = await fetch('/api/site', { credentials: 'include' }).then((r) => r.json()).catch(() => ({}));
   const rows = [
-    ['平台', data.platform || '热铁盒 Serverless'],
+    ['平台', 'Netlify Functions'],
     ['GitHub 登录', data.oauth ? '已配置' : '未配置 OAuth App', !data.oauth],
   ];
   $('#status').replaceChildren(
@@ -52,8 +49,8 @@ async function loadTaxonomy() {
 
 (async () => {
   try {
-    const me = await fetch('/auth/me.node.js', { credentials: 'include' }).then((r) => r.json());
-    if (!me.admin) { location.href = '/oauth/admin/start.node.js?next=/admin/'; return; }
+    const me = await fetch('/api/auth/me', { credentials: 'include' }).then((r) => r.json());
+    if (!me.admin) { location.href = '/api/oauth/admin/start?next=/admin/'; return; }
     $('#admin-who').textContent = `当前管理员：@${me.admin.login}`;
     await Promise.all([loadStatus(), loadTaxonomy()]);
   } catch (error) {

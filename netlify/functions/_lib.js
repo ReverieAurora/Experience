@@ -1,9 +1,88 @@
-// Password hashing (PBKDF2-SHA256) and HMAC session tokens.
-// 热铁盒的 require('crypto') 只有 getRandomValues / randomUUID，没有 Node crypto、Buffer 或 subtle。
-const nodeCrypto = require('crypto');
+// Shared helpers for Netlify Functions (ESM).
+// Config comes from env vars (set in Netlify UI, not in the repo).
 
-// 纯 JS 的 PBKDF2 在热铁盒上大约 20 秒只能跑 10 万次，再高会被平台掐断。
-const PBKDF2_ITERATIONS = 5000;
+export function getConfig() {
+  const admins = (env('ADMIN_GITHUB_USERS', '')).split(/[\s,]+/).filter(Boolean).map((s) => s.toLowerCase());
+  const members = new Set([
+    ...admins,
+    ...(env('MEMBER_GITHUB_USERS', '')).split(/[\s,]+/).filter(Boolean).map((s) => s.toLowerCase()),
+  ]);
+  return {
+    sessionSecret: env('SESSION_SECRET', ''),
+    publicUrl: (env('PUBLIC_URL', '') || (env('URL', '') || '')).replace(/\/$/, ''),
+    github: {
+      clientId: env('GITHUB_CLIENT_ID', ''),
+      clientSecret: env('GITHUB_CLIENT_SECRET', ''),
+      admins,
+      members: [...members],
+    },
+    sessionDays: Number(env('SESSION_DAYS', '')) || 30,
+    adminHours: Number(env('ADMIN_HOURS', '')) || 12,
+  };
+}
+
+function env(name, fallback) {
+  const v = process.env[name];
+  return (v === undefined || v === '') ? fallback : v;
+}
+
+export function oauthReady(config) {
+  return Boolean(config.github.clientId && config.github.clientSecret);
+}
+
+// ── Response helpers ─────────────────────────────────────────────────────────
+
+const html = (body, status = 200, headers = {}) => new Response(body, {
+  status,
+  headers: { 'Content-Type': 'text/html; charset=utf-8', ...headers },
+});
+
+export function htmlPage(body, status, headers) { return html(body, status, headers); }
+
+export function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers },
+  });
+}
+
+export function redirect(location, headers = {}) {
+  return new Response(null, { status: 302, headers: { Location: location, ...headers } });
+}
+
+// ── Cookie helpers ──────────────────────────────────────────────────────────
+
+export function hostCookie(name, value, maxAgeMs, prefix = true) {
+  const n = prefix ? `__Host-${name}` : name;
+  const maxAge = Math.max(0, Math.floor(maxAgeMs / 1000));
+  return `${n}=${encodeURIComponent(value)}; Max-Age=${maxAge}; Path=/; Secure; HttpOnly; SameSite=Lax`;
+}
+
+export function parseCookies(event) {
+  const header = event.headers.get('cookie') || '';
+  const cookies = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      try { cookies[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim()); }
+      catch { /* ignore malformed */ }
+    }
+  }
+  return cookies;
+}
+
+// ── Request helpers ─────────────────────────────────────────────────────────
+
+export function getQuery(event) {
+  return Object.fromEntries(new URL(event.rawUrl).searchParams);
+}
+
+export async function getJsonBody(event) {
+  try { return await event.request.json(); } catch { return {}; }
+}
+
+// ── HMAC seal/unseal (same payload format as the old crypto2.node.js) ───────
+
 const B64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const K = new Uint32Array([
@@ -67,7 +146,7 @@ function concat(a, b) {
 
 function hmacSha256(keyBytes, messageBytes) {
   const block = 64;
-  let key = keyBytes.length > block ? sha256(keyBytes) : keyBytes;
+  const key = keyBytes.length > block ? sha256(keyBytes) : keyBytes;
   const ipad = new Uint8Array(block);
   const opad = new Uint8Array(block);
   ipad.set(key);
@@ -112,21 +191,10 @@ function utf8String(bytes) {
   return out;
 }
 
-function normalizePassword(password) {
-  const text = String(password);
-  return typeof text.normalize === 'function' ? text.normalize('NFKC') : text;
-}
-
-function randomBytes(size) {
-  const bytes = new Uint8Array(size);
-  nodeCrypto.getRandomValues(bytes);
-  return bytes;
-}
-
-function timingSafeEqual(actual, expected) {
-  if (actual.length !== expected.length) return false;
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
   let diff = 0;
-  for (let i = 0; i < actual.length; i++) diff |= actual[i] ^ expected[i];
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
 }
 
@@ -164,69 +232,22 @@ function b64ToBytes(text) {
   return new Uint8Array(out);
 }
 
-const b64 = (bytes) => bytesToB64(bytes, true);
-function utf8ToB64(text) {
+const b64url = (bytes) => bytesToB64(bytes, true);
+
+export function utf8ToB64(text) {
   return bytesToB64(utf8Bytes(String(text)), false);
 }
 
-async function pbkdf2(password, salt) {
-  const pass = utf8Bytes(password);
-  let u = hmacSha256(pass, concat(salt, Uint8Array.of(0, 0, 0, 1)));
-  const t = new Uint8Array(u);
-  for (let i = 1; i < PBKDF2_ITERATIONS; i++) {
-    u = hmacSha256(pass, u);
-    for (let j = 0; j < u.length; j++) t[j] ^= u[j];
-  }
-  return t;
-}
-
-async function hashPassword(password) {
-  const salt = randomBytes(16);
-  const hash = await pbkdf2(normalizePassword(password), salt);
-  return `pbkdf2$${PBKDF2_ITERATIONS}$${b64(salt)}$${b64(hash)}`;
-}
-
-let _dummyHash;
-async function dummyHash() {
-  _dummyHash ||= await hashPassword(bytesToB64(randomBytes(12), true));
-  return _dummyHash;
-}
-
-async function verifyPassword(password, stored) {
-  if (!stored) {
-    await dummyHash();
-    return false;
-  }
-  const parts = stored.split('$');
-  if (parts[0] !== 'pbkdf2' || parts.length !== 4 || Number(parts[1]) !== PBKDF2_ITERATIONS) return false;
-  const [, , salt, hash] = parts;
-  const expected = b64ToBytes(hash);
-  const actual = await pbkdf2(normalizePassword(password), b64ToBytes(salt));
-  return timingSafeEqual(actual, expected);
-}
-
-function generatePassword() {
-  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
-  const bytes = randomBytes(12);
-  let out = '';
-  for (let i = 0; i < 12; i++) {
-    out += alphabet[bytes[i] % alphabet.length];
-    if (i % 4 === 3 && i < 11) out += '-';
-  }
-  return out;
-}
-
 async function hmacSign(secret, body) {
-  const sig = hmacSha256(utf8Bytes(String(secret)), utf8Bytes(body));
-  return b64(sig);
+  return b64url(hmacSha256(utf8Bytes(String(secret)), utf8Bytes(body)));
 }
 
-async function seal(payload, secret) {
-  const body = b64(utf8Bytes(JSON.stringify(payload)));
+export async function seal(payload, secret) {
+  const body = b64url(utf8Bytes(JSON.stringify(payload)));
   return `${body}.${await hmacSign(secret, body)}`;
 }
 
-async function unseal(token, secret) {
+export async function unseal(token, secret) {
   if (typeof token !== 'string' || !token.includes('.')) return null;
   const dot = token.lastIndexOf('.');
   const body = token.slice(0, dot);
@@ -240,19 +261,58 @@ async function unseal(token, secret) {
   } catch { return null; }
 }
 
-function parseCookies(header = '') {
-  const cookies = {};
-  for (const part of String(header).split(';')) {
-    const idx = part.indexOf('=');
-    if (idx > 0) {
-      try {
-        cookies[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
-      } catch { /* ignore malformed */ }
-    }
-  }
-  return cookies;
+// ── Session helpers ──────────────────────────────────────────────────────────
+
+export async function readSession(event, config, name = 'fn_session') {
+  const cookies = parseCookies(event);
+  const raw = cookies[`__Host-${name}`] || cookies[name] || '';
+  return unseal(raw, config.sessionSecret);
 }
 
-module.exports = {
-  hashPassword, verifyPassword, generatePassword, seal, unseal, parseCookies, randomBytes, bytesToB64, utf8ToB64,
-};
+export function safeNext(val, fallback) {
+  const s = String(val || '');
+  return s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') ? s : fallback;
+}
+
+// ── GitHub OAuth helpers ─────────────────────────────────────────────────────
+
+export async function exchangeToken(code, config, callbackPath) {
+  const r = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: config.github.clientId,
+      client_secret: config.github.clientSecret,
+      code,
+      redirect_uri: `${config.publicUrl}${callbackPath}`,
+    }),
+  }).catch(() => null);
+  const data = r && await r.json().catch(() => null);
+  if (!data?.access_token) throw new Error('无法从 GitHub 获取令牌，请稍后重试。');
+  return data.access_token;
+}
+
+export async function getGithubUser(token) {
+  const r = await fetch('https://api.github.com/user', {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'robotics-field-notes',
+    },
+  });
+  if (!r.ok) throw new Error('无法读取 GitHub 账号信息。');
+  return r.json();
+}
+
+export function revokeToken(token, config) {
+  fetch(`https://api.github.com/applications/${config.github.clientId}/token`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Basic ${utf8ToB64(`${config.github.clientId}:${config.github.clientSecret}`)}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+      'User-Agent': 'robotics-field-notes',
+    },
+    body: JSON.stringify({ access_token: token }),
+  }).catch(() => {});
+}

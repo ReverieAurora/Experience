@@ -1,30 +1,38 @@
-# 推送 main 分支时自动部署到热铁盒网页托管。
-# 需要在仓库 Settings → Secrets and variables → Actions 中设置：
-#   Secrets:
-#     RTH_API_KEY            — 热铁盒 API 密钥
-#     SESSION_SECRET         — Cookie 签名密钥（随机 32+ 字节字符串）
-#     OAUTH_CLIENT_ID        — GitHub OAuth App Client ID（Actions 密钥名不能以 GITHUB_ 开头）
-#     OAUTH_CLIENT_SECRET    — GitHub OAuth App Client Secret
-#   Variables:
-#     RTH_SITE               — 网站域名（热铁盒子域名部分，如 jnhot，或绑定的完整域名）
-#     SITE_URL               — 网站完整公开地址，如 https://xxx.retiehe.com
-#     PUBLIC_URL             — 同 SITE_URL
-#     ADMIN_GITHUB_USERS     — 管理员 GitHub 用户名，空格或逗号分隔
-#     MEMBER_GITHUB_USERS    — 允许 GitHub 登录的所有队员用户名，空格或逗号分隔（管理员自动包含）
+# 推送 main 分支时自动构建内容索引。
+# 静态文件由 Netlify 提供（同时也托管 Functions），无需单独部署步骤。
+# Netlify 通过 GitHub 集成在每次 push 后自动构建并部署（netlify.toml 中配置）。
+#
+# Netlify 环境变量（在 Netlify 控制台 → Site settings → Environment variables 中设置）：
+#   SESSION_SECRET           — Cookie 签名密钥（随机 32+ 字节字符串）
+#   PUBLIC_URL               — 网站完整公开地址，如 https://jnhot.netlify.app
+#   GITHUB_CLIENT_ID         — GitHub OAuth App Client ID
+#   GITHUB_CLIENT_SECRET     — GitHub OAuth App Client Secret
+#   ADMIN_GITHUB_USERS       — 管理员 GitHub 用户名，空格或逗号分隔
+#   MEMBER_GITHUB_USERS      — 队员 GitHub 用户名白名单（管理员自动包含）
+#   SESSION_DAYS             — 登录有效天数（默认 30）
+#   ADMIN_HOURS              — 管理员登录有效小时数（默认 12）
 
-name: Deploy to 热铁盒
+name: Build content index
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'docs/content/**'
+      - 'tools/build.mjs'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -34,28 +42,14 @@ jobs:
       - name: Build content index
         run: node tools/build.mjs
 
-      - name: Generate runtime config
-        env:
-          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
-          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
-          GITHUB_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
-          GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_CLIENT_SECRET }}
-          ADMIN_GITHUB_USERS: ${{ vars.ADMIN_GITHUB_USERS }}
-          MEMBER_GITHUB_USERS: ${{ vars.MEMBER_GITHUB_USERS }}
-          SESSION_DAYS: ${{ vars.SESSION_DAYS }}
-          ADMIN_HOURS: ${{ vars.ADMIN_HOURS }}
-        run: node tools/gen-config.mjs
-
-      - name: Install Deno
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
-
-      - name: Deploy to 热铁盒
-        env:
-          RTH_API_KEY: ${{ secrets.RTH_API_KEY }}
-          RTH_SITE: ${{ vars.RTH_SITE }}
+      - name: Commit built index (if changed)
         run: |
-          deno run -Ar https://host.retiehe.com/cli deploy \
-            --site "$RTH_SITE" \
-            --outdir docs
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/data/
+          if git diff --staged --quiet; then
+            echo "No index changes to commit."
+          else
+            git commit -m "build: update content index [skip ci]"
+            git push
+          fi

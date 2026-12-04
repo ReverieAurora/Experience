@@ -61,7 +61,7 @@ function clearToken() { _token = ''; try { sessionStorage.removeItem(TOKEN_KEY);
 
 function requestToken() {
   return new Promise((resolve, reject) => {
-    const popup = window.open('/oauth/editor/start.node.js', '_blank', 'width=640,height=720');
+    const popup = window.open('/api/oauth/editor/start', '_blank', 'width=640,height=720');
     if (!popup) { reject(new Error('弹窗被浏览器阻止，请允许弹窗后重试。')); return; }
     const tid = setTimeout(() => { reject(new Error('登录超时，请重试。')); }, 120_000);
     function onMsg(e) {
@@ -628,14 +628,14 @@ async function init() {
   const app = document.getElementById('app');
   try {
     // Load site config (repo info)
-    const site = await fetch('/site.node.js', { credentials: 'include' }).then((r) => r.json());
+    const site = await fetch('/api/site', { credentials: 'include' }).then((r) => r.json());
     if (!site.repo) throw new Error('\u65e0\u6cd5\u8bfb\u53d6\u7ad9\u70b9\u914d\u7f6e\u3002');
     _repo = site.repo; _branch = site.branch || 'main';
 
     // Check admin
-    const me = await fetch('/auth/me.node.js', { credentials: 'include' }).then((r) => r.json());
+    const me = await fetch('/api/auth/me', { credentials: 'include' }).then((r) => r.json());
     if (!me.admin) {
-      location.href = '/oauth/admin/start.node.js?next=/editor/';
+      location.href = '/api/oauth/admin/start?next=/editor/';
       return;
     }
     state.adminName = me.admin.login;
