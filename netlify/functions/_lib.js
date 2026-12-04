@@ -32,22 +32,38 @@ export function oauthReady(config) {
 
 // ── Response helpers ─────────────────────────────────────────────────────────
 
-const html = (body, status = 200, headers = {}) => new Response(body, {
-  status,
-  headers: { 'Content-Type': 'text/html; charset=utf-8', ...headers },
-});
+function applyHeaders(response, extraHeaders = {}) {
+  const res = new Response(response.body, response);
+  for (const [key, value] of Object.entries(extraHeaders)) {
+    if (key.toLowerCase() === 'set-cookie') {
+      const vals = Array.isArray(value) ? value : [value];
+      for (const v of vals) res.headers.append('Set-Cookie', v);
+    } else {
+      res.headers.set(key, value);
+    }
+  }
+  return res;
+}
 
-export function htmlPage(body, status, headers) { return html(body, status, headers); }
+export function htmlPage(body, status = 200, headers = {}) {
+  const base = new Response(body, {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  });
+  return applyHeaders(base, headers);
+}
 
 export function json(data, status = 200, headers = {}) {
-  return new Response(JSON.stringify(data), {
+  const base = new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers },
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
   });
+  return applyHeaders(base, headers);
 }
 
 export function redirect(location, headers = {}) {
-  return new Response(null, { status: 302, headers: { Location: location, ...headers } });
+  const base = new Response(null, { status: 302, headers: { Location: location } });
+  return applyHeaders(base, headers);
 }
 
 // ── Cookie helpers ──────────────────────────────────────────────────────────
