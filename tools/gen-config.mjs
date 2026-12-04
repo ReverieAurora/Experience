@@ -6,6 +6,11 @@ import { writeFileSync } from 'fs';
 
 const admins = (process.env.ADMIN_GITHUB_USERS || '')
   .split(/[\s,]+/).filter(Boolean).map((s) => s.toLowerCase());
+// 成员白名单：允许用 GitHub 登录的队员（管理员自动包含在内）
+const members = new Set([
+  ...admins,
+  ...(process.env.MEMBER_GITHUB_USERS || '').split(/[\s,]+/).filter(Boolean).map((s) => s.toLowerCase()),
+]);
 
 const cfg = {
   sessionSecret: process.env.SESSION_SECRET || '',
@@ -15,6 +20,7 @@ const cfg = {
     clientId: process.env.GITHUB_CLIENT_ID || '',
     clientSecret: process.env.GITHUB_CLIENT_SECRET || '',
     admins,
+    members: [...members],
   },
   sessionDays: Number(process.env.SESSION_DAYS) || 30,
   adminHours: Number(process.env.ADMIN_HOURS) || 12,

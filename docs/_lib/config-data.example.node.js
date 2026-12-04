@@ -13,6 +13,8 @@ module.exports = {
     clientSecret: '',
     // 拥有管理员权限的 GitHub 用户名（小写）
     admins: [],
+    // 允许用 GitHub 登录的所有队员（小写，管理员自动包含）
+    members: [],
   },
   sessionDays: 30,
   adminHours: 12,

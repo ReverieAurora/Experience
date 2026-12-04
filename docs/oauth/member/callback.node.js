@@ -107,6 +107,13 @@ async function main() {
   const ghLogin = String(ghUser.login).toLowerCase();
   const ghName = String(ghUser.name || ghUser.login);
 
+  // 白名单检查：只有名单里的 GitHub 账号可以登录（管理员自动在名单里）。
+  const allowed = config.github.members || [];
+  if (!allowed.includes(ghLogin)) {
+    res.status(403);
+    return document.write(`<!doctype html><meta charset="utf-8"><title>无法登录</title><p style="font:15px/1.7 sans-serif;max-width:32em;margin:3em auto;padding:0 1em">账号 <b>${ghUser.login}</b> 不在队员名单里。请让管理员在 GitHub 仓库的 MEMBER_GITHUB_USERS 变量里加上你的 GitHub 用户名后重试，或改用分配的账号密码登录。</p><p style="text-align:center"><a href="/login.html">返回登录</a></p>`);
+  }
+
   const user = await findOrCreateUser(ghLogin, ghName);
   if (!user || user.disabled) {
     res.status(403);
