@@ -71,6 +71,11 @@
 .ed-tags { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-raised); }
 .ed-tag-add { display: none; }
 
+/* Markdown import uses the same buttons and status text as the editor. */
+.ed-import { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
+.ed-import .ed-status { overflow-wrap: anywhere; }
+.ed-field .ed-import { margin-bottom: 8px; }
+
 /* Markdown editor: split pane */
 .ed-md { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg-raised); }
 .ed-md-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--surface); }

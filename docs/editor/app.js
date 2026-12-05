@@ -8,30 +8,34 @@ const GH = 'https://api.github.com';
 let _token = '';
 let _repo = '';
 let _branch = 'main';
+let localPreview = false;
+const repoOrigin = () => localPreview ? '/api/preview/repo' : GH;
+const fileRoute = (path) => `/repos/${_repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
 
 const ghH = () => ({
   Authorization: `Bearer ${_token}`,
   Accept: 'application/vnd.github+json',
   'X-GitHub-Api-Version': '2022-11-28',
-  'User-Agent': 'rfn-editor',
 });
 
 async function ghGet(path) {
-  const r = await fetch(`${GH}${path}`, { headers: ghH() });
+  const r = await fetch(`${repoOrigin()}${path}`, { headers: ghH() });
   if (!r.ok) throw new Error(`GitHub ${r.status}: ${path}`);
   return r.json();
 }
 
 async function ghReadFile(repoPath) {
-  const data = await ghGet(`/repos/${_repo}/contents/${repoPath}?ref=${_branch}`);
+  const data = await ghGet(`${fileRoute(repoPath)}?ref=${encodeURIComponent(_branch)}`);
   const text = decodeURIComponent(escape(atob(data.content.replace(/\n/g, ''))));
   return { text, sha: data.sha };
 }
 
 async function ghWriteFile(repoPath, content, sha, message) {
-  const body = { message, content: btoa(unescape(encodeURIComponent(content))), branch: _branch };
+  const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content;
+  const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
+  const body = { message, content: btoa(binary), branch: _branch };
   if (sha) body.sha = sha;
-  const r = await fetch(`${GH}/repos/${_repo}/contents/${repoPath}`, {
+  const r = await fetch(`${repoOrigin()}${fileRoute(repoPath)}`, {
     method: 'PUT', headers: { ...ghH(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
@@ -44,7 +48,7 @@ async function ghWriteFile(repoPath, content, sha, message) {
 }
 
 async function ghDeleteFile(repoPath, sha, message) {
-  const r = await fetch(`${GH}/repos/${_repo}/contents/${repoPath}`, {
+  const r = await fetch(`${repoOrigin()}${fileRoute(repoPath)}`, {
     method: 'DELETE', headers: { ...ghH(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, sha, branch: _branch }),
   });
@@ -67,9 +71,13 @@ function requestToken() {
   return new Promise((resolve, reject) => {
     const popup = window.open('/api/oauth/editor/start', '_blank', 'width=640,height=720');
     if (!popup) { reject(new Error('弹窗被浏览器阻止，请允许弹窗后重试。')); return; }
-    const tid = setTimeout(() => { reject(new Error('登录超时，请重试。')); }, 120_000);
+    const tid = setTimeout(() => {
+      window.removeEventListener('message', onMsg);
+      popup.close();
+      reject(new Error('登录超时，请重试。'));
+    }, 120_000);
     function onMsg(e) {
-      if (e.origin !== location.origin || typeof e.data !== 'object') return;
+      if (e.origin !== location.origin || e.source !== popup || !['gh_token', 'gh_error'].includes(e.data?.type)) return;
       clearTimeout(tid); window.removeEventListener('message', onMsg);
       if (e.data.type === 'gh_token') resolve(e.data.token);
       else reject(new Error(e.data.error || '授权失败'));
@@ -79,7 +87,7 @@ function requestToken() {
 }
 
 async function ensureToken() {
-  if (!_token) {
+  if (!localPreview && !_token) {
     const t = await requestToken();
     saveToken(t);
   }
@@ -100,8 +108,9 @@ let state = {
 };
 
 function navigate(patch) {
+  if (state.saving) return;
   destroyVditor();
-  Object.assign(state, patch);
+  Object.assign(state, { dirty: false }, patch);
   render();
 }
 
@@ -114,6 +123,13 @@ function newId() {
 }
 
 function dateLocal() { return new Date().toISOString(); }
+
+function validHttps(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch { return false; }
+}
 
 function catById(id) {
   return state.taxonomy?.categories?.find((c) => c.id === id) ?? null;
@@ -135,54 +151,76 @@ function destroyVditor() {
   if (_vditor) { try { _vditor.destroy(); } catch {} _vditor = null; }
 }
 
-async function mountVditor(containerId, value, onChange) {
+async function mountVditor(container, fallback, reportError, onChange) {
   const BASE = '/editor/vendor/vditor';
   if (!document.getElementById('vditor-css')) {
     const lk = document.createElement('link');
     lk.id = 'vditor-css'; lk.rel = 'stylesheet';
-    lk.href = `${BASE}/index.css`;
+    lk.href = `${BASE}/dist/index.css`;
     document.head.appendChild(lk);
   }
   // Vditor v3 ships as UMD — load via script tag, then use window.Vditor.
   const Vditor = await new Promise((resolve, reject) => {
     if (window.Vditor) return resolve(window.Vditor);
     const s = document.createElement('script');
-    s.src = `${BASE}/index.min.js`;
+    s.src = `${BASE}/dist/index.min.js`;
     s.onload = () => (window.Vditor ? resolve(window.Vditor) : reject(new Error('Vditor 未加载（window.Vditor 缺失）')));
     s.onerror = () => reject(new Error('Vditor 脚本加载失败'));
     document.head.appendChild(s);
   });
-  _vditor = new Vditor(containerId, {
-    value: value || '',
-    mode: 'ir',
+  if (!container.isConnected) return;
+  let ready = false;
+  const timer = setTimeout(() => { if (!ready && container.isConnected) reportError(); }, 8000);
+  const editor = new Vditor(container.id, {
+    value: fallback.value,
+    cache: { enable: false },
+    // Vditor shows its table row and column controls in WYSIWYG mode.
+    mode: 'wysiwyg',
     lang: 'zh_CN',
-    theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'classic',
+    theme: document.documentElement.dataset.theme === 'night' ? 'dark' : 'classic',
     cdn: BASE,
     minHeight: 460,
+    preview: { actions: ['desktop', 'tablet', 'mobile'] },
     toolbar: ['headings', 'bold', 'italic', 'strike', '|',
               'code', 'inline-code', '|', 'table', 'link', '|',
-              'upload', '|', 'both', 'fullscreen'],
+              'upload', '|', 'edit-mode', 'fullscreen'],
     upload: {
       handler: async (files) => {
-        const succMap = {};
-        for (const f of files) {
-          try { succMap[f.name] = await uploadImage(f); }
-          catch (err) { console.error('upload failed:', err); }
+        const errors = [];
+        for (const file of files) {
+          try {
+            const url = await uploadImage(file);
+            if (!container.isConnected) break;
+            editor.insertValue(`![插图](${url})`);
+            onChange(editor.getValue());
+          } catch (error) { errors.push(`${file.name}：${error.message}`); }
         }
-        return JSON.stringify({ msg: '', code: 0, data: { succMap } });
+        if (errors.length) return errors.join('\n');
       },
     },
-    input: (val) => { if (state.entry) state.entry.body = val; state.dirty = true; },
+    input(value) { if (ready && container.isConnected) onChange(value); },
+    after() {
+      clearTimeout(timer);
+      if (!container.isConnected) { editor.destroy(); return; }
+      if (editor.getValue() !== fallback.value) editor.setValue(fallback.value, true);
+      ready = true;
+      _vditor = editor;
+      fallback.hidden = true;
+      container.hidden = false;
+      container.style.display = '';
+      reportError(false);
+    },
   });
 }
 
 async function uploadImage(file) {
-  const buf = await file.arrayBuffer();
-  let bin = ''; new Uint8Array(buf).forEach((b) => { bin += String.fromCharCode(b); });
-  const ext = file.name.split('.').pop() || file.type.split('/')[1] || 'png';
-  const path = `docs/media/${newId()}.${ext}`;
-  await ghWriteFile(path, btoa(bin), null, `media: upload ${path.split('/').pop()}`);
-  return `../media/${path.split('/').pop()}`;
+  const extensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif' };
+  const ext = extensions[file.type];
+  if (!ext || file.size > 5 * 1024 * 1024) throw new Error('请选择 5 MB 以内的 PNG、JPEG、GIF、WebP 或 AVIF 图片。');
+  await ensureToken();
+  const name = `${newId()}.${ext}`;
+  await ghWriteFile(`docs/media/${name}`, new Uint8Array(await file.arrayBuffer()), null, `media: upload ${name}`);
+  return `/media/${name}`;
 }
 
 // ── Tags editor ──────────────────────────────────────────────────────────────────────────────
@@ -355,6 +393,7 @@ function viewList() {
     el('div', { class: 'ed-head' },
       el('h1', {}, tabLabels[state.category]),
       el('span', { class: 'spacer' }),
+      markdownImportControl((draft) => openNew(state.category === 'experience' ? cats[0] : null, draft)),
       el('button', { class: 'btn btn-sm', type: 'button', onclick() { openNew(state.category === 'experience' ? cats[0] : null); } }, '\u65b0\u5efa')),
     nav, content);
 }
@@ -372,14 +411,94 @@ function entryItem(item) {
     el('span', { class: 'no' }, String(item.no || name.slice(-3))),
     el('div', {}, el('h3', {}, item.title || name), el('p', {}, desc)),
     meta);
-  a.addEventListener('click', (e) => { e.preventDefault(); openFile(path); });
+  a.addEventListener('click', async (event) => {
+    event.preventDefault();
+    if (a.getAttribute('aria-busy') === 'true') return;
+    a.setAttribute('aria-busy', 'true');
+    try {
+      await ensureToken();
+      const file = await ghReadFile(path);
+      if (a.isConnected) openFile(path, file);
+    } catch (error) {
+      if (a.isConnected) meta.replaceChildren(el('span', { role: 'alert' }, `读取失败：${error.message}`));
+    } finally { a.removeAttribute('aria-busy'); }
+  });
   return a;
 }
 
-async function openFile(path) {
-  const { text, sha } = await ghReadFile(path);
+function openFile(path, { text, sha }) {
   const entry = JSON.parse(text);
   navigate({ view: 'edit', filePath: path, fileSha: sha, entry, dirty: false });
+}
+
+// Parse the common frontmatter fields supported by the publication form.
+function parseMarkdownImport(source, filename) {
+  const text = source.replace(/^\uFEFF/, '');
+  let body = text;
+  const fields = new Map();
+  const frontmatter = /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(text);
+  if (frontmatter?.index === 0) {
+    let key;
+    let recognized = true;
+    for (const line of frontmatter[1].split(/\r?\n/)) {
+      if (!line.trim() || /^\s*#/.test(line)) continue;
+      const field = /^([a-z][\w-]*):[ \t]*(.*)$/i.exec(line);
+      const item = /^\s*-\s+(.+)$/.exec(line);
+      if (field && ['title', 'summary', 'description', 'date', 'tags'].includes(field[1]) && !/^[|>]/.test(field[2])) {
+        key = field[1];
+        fields.set(key, field[2]);
+      } else if (item && key === 'tags' && (fields.get(key) === '' || Array.isArray(fields.get(key)))) {
+        fields.set(key, [...(fields.get(key) || []), item[1]]);
+      } else {
+        recognized = false;
+        break;
+      }
+    }
+    if (recognized) body = text.slice(frontmatter[0].length);
+    else fields.clear();
+  }
+  const unquote = (value) => (value || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+  const rawTags = fields.get('tags') || '';
+  const tags = Array.isArray(rawTags) ? rawTags : rawTags.replace(/^\[(.*)\]$/, '$1').split(/[,，]/);
+  const date = Date.parse(unquote(fields.get('date')));
+  return {
+    body,
+    title: (unquote(fields.get('title')) || body.trimStart().match(/^#[ \t]+(.+?)[ \t]*#*[ \t]*(?:\r?\n|$)/)?.[1] || filename.replace(/\.(?:md|markdown)$/i, '')).slice(0, 100),
+    summary: unquote(fields.get('summary') || fields.get('description')),
+    tags: [...new Set(tags.map(unquote).filter(Boolean))],
+    ...(Number.isFinite(date) ? { date: new Date(date).toISOString() } : {}),
+  };
+}
+
+function markdownImportControl(onImport, className = 'btn btn-quiet btn-sm') {
+  const picker = el('input', { type: 'file', accept: '.md,.markdown', hidden: true });
+  const button = el('button', { class: className, type: 'button' }, '导入 Markdown');
+  const status = el('span', { class: 'ed-status', role: 'status' });
+  button.addEventListener('click', () => picker.click());
+  picker.addEventListener('change', async () => {
+    const file = picker.files[0];
+    picker.value = '';
+    if (!file) return;
+    button.disabled = true;
+    status.textContent = '';
+    status.className = 'ed-status';
+    try {
+      if (!/\.(?:md|markdown)$/i.test(file.name)) throw new Error('请选择 .md 或 .markdown 文件。');
+      const source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+      if (!source.trim()) throw new Error('这个 Markdown 文件是空的。');
+      if (!button.isConnected) return;
+      if (onImport(parseMarkdownImport(source, file.name)) === true && button.isConnected) {
+        status.textContent = `已导入 ${file.name}`;
+        status.classList.add('ok');
+      }
+    } catch (error) {
+      status.textContent = error instanceof TypeError ? '无法读取文件，请使用 UTF-8 编码的 Markdown。' : error.message;
+      status.classList.add('err');
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return el('span', { class: 'ed-import' }, button, picker, status);
 }
 
 // Template definitions
@@ -401,7 +520,7 @@ const TEMPLATES = {
   },
 };
 
-function openNew(cat) {
+function openNew(cat, draft) {
   // Show template picker modal
   const overlay = el('div', { class: 'tpl-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': '\u9009\u62e9\u6a21\u677f' });
   const modal = el('div', { class: 'tpl-modal' });
@@ -421,18 +540,18 @@ function openNew(cat) {
     return card;
   });
 
-  const confirmBtn = el('button', { class: 'btn', type: 'button' }, '\u521b\u5efa');
+  const confirmBtn = el('button', { class: 'btn', type: 'button' }, draft ? '导入' : '创建');
   confirmBtn.addEventListener('click', () => {
     const active = modal.querySelector('.tpl-card.is-active');
     const tpl = active?.dataset.tpl || defaultTpl;
-    document.body.removeChild(overlay);
-    createFromTemplate(tpl, cat);
+    overlay.remove();
+    createFromTemplate(tpl, cat, draft);
   });
   const cancelBtn = el('button', { class: 'btn btn-quiet', type: 'button' }, '\u53d6\u6d88');
-  cancelBtn.addEventListener('click', () => document.body.removeChild(overlay));
+  cancelBtn.addEventListener('click', () => overlay.remove());
 
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) document.body.removeChild(overlay); });
-  document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { document.body.removeChild(overlay); document.removeEventListener('keydown', esc); } }, { once: true });
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+  overlay.addEventListener('keydown', (event) => { if (event.key === 'Escape') overlay.remove(); });
 
   modal.replaceChildren(
     el('h2', { class: 'tpl-title' }, '\u9009\u62e9\u6a21\u677f'),
@@ -443,7 +562,7 @@ function openNew(cat) {
   modal.querySelector('.tpl-card.is-active')?.focus();
 }
 
-function createFromTemplate(tpl, cat) {
+function createFromTemplate(tpl, cat, draft) {
   const id = newId();
   let filePath, entry;
   if (tpl === 'experience') {
@@ -457,6 +576,7 @@ function createFromTemplate(tpl, cat) {
     filePath = `docs/content/resources/${id}.json`;
     entry = { title: '', area: '', kind: '', publisher: '', summary: '', url: '', tags: [], body: '', date: dateLocal() };
   }
+  if (draft) Object.assign(entry, draft);
   navigate({ view: 'edit', filePath, fileSha: null, entry, dirty: true, _tpl: tpl });
 }
 
@@ -496,11 +616,20 @@ function viewEdit() {
   const isSample = !!e.sample;
   const statusEl = el('span', { class: 'ed-status', id: 'save-status' });
 
-  // Save handler
+  function setBusy(busy) {
+    state.saving = saveBtn.disabled = delBtn.disabled = busy;
+    form.inert = busy;
+  }
+
   async function doSave() {
+    if (state.saving) return;
+    setBusy(true);
     try {
       statusEl.textContent = '\u4fdd\u5b58\u4e2d\u2026'; statusEl.className = 'ed-status';
-      if (_vditor) e.body = _vditor.getValue();
+      if (!e.title?.trim()) throw new Error('请填写标题。');
+      if (type === 'resource' && !validHttps(e.url)) throw new Error('请填写有效的 HTTPS 资料链接。');
+      await ensureToken();
+      e.body = _vditor ? _vditor.getValue() : fallback.value;
       const content = JSON.stringify(e, null, 2);
       const title = e.title?.slice(0, 60) || '\u65e0\u6807\u9898';
       const msg = state.fileSha ? `update: ${title}` : `add: ${title}`;
@@ -508,26 +637,39 @@ function viewEdit() {
       state.fileSha = result.content.sha;
       state.dirty = false;
       statusEl.textContent = '\u5df2\u4fdd\u5b58'; statusEl.className = 'ed-status ok';
-      // Refresh file list
+      const section = type === 'resource' ? 'resources' : type;
+      const path = state.filePath.slice(5);
+      const rows = state.index[section];
+      const position = rows.findIndex((item) => item.path === path);
+      const item = { ...rows[position], ...e, path, id: path.split('/').at(-1).slice(0, -5) };
+      if (position === -1) rows.unshift(item);
+      else rows[position] = item;
+      if (!delBtn.isConnected) wrap.append(el('div', { class: 'ed-actions' }, delBtn));
       state.files = [...new Set([...state.files, state.filePath])];
       setTimeout(() => { if (statusEl.textContent === '\u5df2\u4fdd\u5b58') statusEl.textContent = ''; }, 3000);
     } catch (err) {
       statusEl.textContent = '\u4fdd\u5b58\u5931\u8d25\uff1a' + err.message; statusEl.className = 'ed-status err';
     }
+    finally { setBusy(false); }
   }
 
   // Delete handler
   async function doDelete() {
+    if (state.saving) return;
     if (!state.fileSha) { navigate({ view: 'list' }); return; }
     if (!confirm(`\u786e\u8ba4\u5220\u9664\u300c${e.title || state.filePath}\u300d\uff1f\u6b64\u64cd\u4f5c\u4e0d\u53ef\u64a4\u9500\u3002`)) return;
     try {
       statusEl.textContent = '\u5220\u9664\u4e2d\u2026'; statusEl.className = 'ed-status';
+      setBusy(true);
       await ghDeleteFile(state.filePath, state.fileSha, `delete: ${e.title || state.filePath}`);
+      const section = type === 'resource' ? 'resources' : type;
+      state.index[section] = state.index[section].filter((item) => `docs/${item.path}` !== state.filePath);
+      setBusy(false);
       state.files = state.files.filter((p) => p !== state.filePath);
       navigate({ view: 'list', entry: null, filePath: null, fileSha: null });
     } catch (err) {
       statusEl.textContent = '\u5220\u9664\u5931\u8d25\uff1a' + err.message; statusEl.className = 'ed-status err';
-    }
+    } finally { setBusy(false); }
   }
 
   const saveBtn = el('button', { class: 'btn', type: 'button' }, '\u4fdd\u5b58');
@@ -598,8 +740,6 @@ function viewEdit() {
     );
 
     // Body (Vditor) — mounted after DOM insertion
-    const vditorContainer = el('div', { id: 'vditor-mount', style: 'margin-top:4px' });
-    formFields.push(el('div', { class: 'ed-field' }, el('span', {}, '正文（Markdown）'), vditorContainer));
 
   } else if (type === 'projects') {
     const statusOptions = (state.taxonomy?.projectStatus || ['维护中', '已结项', '已归档']).map((s) => [s, s]);
@@ -618,8 +758,6 @@ function viewEdit() {
         field('文档链接', input_({ placeholder: 'https://', maxlength: '400' }, e.docs, (v) => { e.docs = v; })),
         field('代码仓库', input_({ placeholder: 'https://github.com/...', maxlength: '400' }, e.repository, (v) => { e.repository = v; }))),
     );
-    const vditorContainer2 = el('div', { id: 'vditor-mount', style: 'margin-top:4px' });
-    formFields.push(el('div', { class: 'ed-field' }, el('span', {}, '正文（Markdown）'), vditorContainer2));
   } else {
     // resources
     formFields.push(
@@ -634,10 +772,25 @@ function viewEdit() {
       field('URL', input_({ type: 'url', placeholder: 'https://', maxlength: '600' }, e.url, (v) => { e.url = v; })),
       field('标签', tagsEditorSimple(e.tags, (v) => { e.tags = v; state.dirty = true; })),
     );
-    const vditorContainer3 = el('div', { id: 'vditor-mount', style: 'margin-top:4px' });
-    formFields.push(el('div', { class: 'ed-field' }, el('span', {}, '正文（Markdown）'), vditorContainer3));
   }
 
+  const fallback = textarea_(10, e.body, (value) => { e.body = value; });
+  fallback.setAttribute('aria-label', 'Markdown 正文');
+  const mount = el('div', { id: 'vditor-mount', hidden: true });
+  const note = el('p', { class: 'ed-help', role: 'status' });
+  const reportError = (failed = true) => {
+    note.textContent = failed ? '可视化编辑器加载失败，可以继续用 Markdown 文本框编辑。' : '';
+  };
+  const importBody = markdownImportControl(({ body }) => {
+    const current = _vditor ? _vditor.getValue() : fallback.value;
+    if (current.trim() && !confirm('导入会替换当前正文，确认继续？')) return false;
+    if (_vditor) _vditor.setValue(body);
+    fallback.value = e.body = body;
+    state.dirty = true;
+    return true;
+  });
+  formFields.push(field('正文（Markdown）', el('div', {}, importBody, fallback, mount, note),
+    '点击表格中的单元格，可在工具栏增删行和列。'));
   const form = el('div', { class: 'ed-form' }, ...formFields);
   const panel = el('div', { class: 'ed-panel', style: 'max-width:900px' }, form);
   const wrap = el('div', {}, header, ...(tplSwitcherEl ? [tplSwitcherEl] : []), panel);
@@ -647,16 +800,12 @@ function viewEdit() {
     wrap.append(foot);
   }
 
-  // After render, mount Vditor (all templates with body)
-  if (type === 'experience' || type === 'projects' || type === 'resource') {
-    requestAnimationFrame(async () => {
-      const container = document.getElementById('vditor-mount');
-      if (container) {
-        try { await mountVditor('vditor-mount', e.body || '', (val) => { e.body = val; state.dirty = true; }); }
-        catch (err) { container.textContent = '编辑器加载失败：' + err.message; }
-      }
-    });
-  }
+  requestAnimationFrame(async () => {
+    if (!mount.isConnected) return;
+    try {
+      await mountVditor(mount, fallback, reportError, (value) => { e.body = value; state.dirty = true; });
+    } catch { reportError(); }
+  });
 
   return wrap;
 }
@@ -738,7 +887,7 @@ function categoryCard(cat, onDelete, onDirty) {
   const render = () => {
     const header = el('div', { class: 'tx-card-header' },
       el('button', { class: 'tx-toggle', type: 'button' }, open ? '▾' : '▸'),
-      inlineEdit(cat.name, (v) => { cat.name = v; cat.id = cat.id && cat.id !== toSlug(cat.name) ? cat.id : toSlug(v); onDirty(); }, '分类名'),
+      inlineEdit(cat.name, (v) => { cat.name = v; cat.id ||= toSlug(v); onDirty(); }, '分类名'),
       el('span', { class: 'tx-group-wrap' },
         el('span', { class: 'tx-label' }, '组：'),
         inlineEdit(cat.group, (v) => { cat.group = v; onDirty(); }, '组名')),
@@ -776,15 +925,24 @@ function categoryCard(cat, onDelete, onDirty) {
 }
 
 function viewSiteSettings() {
-  const taxo = JSON.parse(JSON.stringify(state.taxonomy || { categories: [], evidence: [], projectStatus: [] }));
+  const taxo = structuredClone(state.taxonomy);
+  let fileSha = state.taxonomySha;
   const statusEl = el('span', { class: 'ed-status' });
-  let dirty = false;
-  const onDirty = () => { dirty = true; };
+  const onDirty = () => { state.dirty = true; };
 
   const catList = el('div', { class: 'tx-cards' });
   const refreshCats = () => {
     catList.replaceChildren(...taxo.categories.map((cat, i) =>
-      categoryCard(cat, () => { taxo.categories.splice(i, 1); refreshCats(); onDirty(); }, onDirty)));
+      categoryCard(cat, () => {
+        if (cat.id && state.files.some((path) => path.startsWith(`docs/content/experience/${cat.id}/`))) {
+          statusEl.textContent = '这个分类仍有文章，请先处理其中的文章。';
+          statusEl.className = 'ed-status err';
+          return;
+        }
+        taxo.categories.splice(i, 1);
+        refreshCats();
+        onDirty();
+      }, onDirty)));
   };
   refreshCats();
 
@@ -794,30 +952,35 @@ function viewSiteSettings() {
     refreshCats(); onDirty();
   });
 
-  const evidenceList = idNameListEditor(taxo.evidence || [], onDirty, '验证方式名');
+  const evidenceList = idNameListEditor(taxo.evidence ??= [], onDirty, '验证方式名');
   const addEvidBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加验证方式');
   addEvidBtn.addEventListener('click', () => { taxo.evidence.push({ id: '', name: '' }); evidenceList._refresh(); onDirty(); });
 
-  const statusList = simpleStringList(taxo.projectStatus || [], onDirty);
+  const statusList = simpleStringList(taxo.projectStatus ??= [], onDirty);
   const addStatusBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加状态');
   addStatusBtn.addEventListener('click', () => { taxo.projectStatus.push(''); statusList._refresh(); onDirty(); });
 
   const saveBtn = el('button', { class: 'btn', type: 'button' }, '保存分类设置');
   saveBtn.addEventListener('click', async () => {
+    if (state.saving) return;
+    const panel = saveBtn.closest('.ed-head').nextElementSibling;
+    state.saving = saveBtn.disabled = panel.inert = true;
     try {
       statusEl.textContent = '保存中…'; statusEl.className = 'ed-status';
       // Fill in any missing ids
       for (const cat of taxo.categories) { if (!cat.id) cat.id = toSlug(cat.name); for (const fn of cat.functions) { if (!fn.id) fn.id = toSlug(fn.name); } }
       for (const ev of taxo.evidence) { if (!ev.id) ev.id = toSlug(ev.name); }
       const text = JSON.stringify(taxo, null, 2);
-      const { sha } = await ghReadFile('docs/content/taxonomy.json').catch(() => ({ sha: null }));
-      await ghWriteFile('docs/content/taxonomy.json', text, sha, 'taxonomy: update categories');
+      const result = await ghWriteFile('docs/content/taxonomy.json', text, fileSha, 'taxonomy: update categories');
+      fileSha = state.taxonomySha = result.content.sha;
       state.taxonomy = JSON.parse(text);
-      dirty = false;
+      state.dirty = false;
       statusEl.textContent = '已保存'; statusEl.className = 'ed-status ok';
       setTimeout(() => { if (statusEl.textContent === '已保存') statusEl.textContent = ''; }, 3000);
     } catch (err) {
       statusEl.textContent = '失败：' + err.message; statusEl.className = 'ed-status err';
+    } finally {
+      state.saving = saveBtn.disabled = panel.inert = false;
     }
   });
 
@@ -870,13 +1033,28 @@ function sidebar() {
     ...navItems.map(([label, view, cat, count]) => {
       const active = state.view === view && state.category === cat;
       const a = el('a', { href: '#', 'aria-current': active ? 'page' : null }, label, el('span', { class: 'count' }, count));
-      a.addEventListener('click', (e) => { e.preventDefault(); navigate({ view: 'list', category: cat }); });
+      a.addEventListener('click', (event) => {
+        event.preventDefault();
+        if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
+        navigate({ view: 'list', category: cat });
+      });
       return a;
     }),
     el('p', { class: 'ed-nav-group', style: 'margin-top:12px' }, '\u8bbe\u7f6e'),
     (() => {
       const a = el('a', { href: '#', 'aria-current': state.view === 'settings' ? 'page' : null }, '\u5206\u7c7b\u4e0e\u53c2\u6570');
-      a.addEventListener('click', (e) => { e.preventDefault(); navigate({ view: 'settings' }); });
+      a.addEventListener('click', async (event) => {
+        event.preventDefault();
+        if (state.view === 'settings' || state.saving || a.getAttribute('aria-busy') === 'true') return;
+        if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
+        a.setAttribute('aria-busy', 'true');
+        try {
+          await ensureToken();
+          const { text, sha } = await ghReadFile('docs/content/taxonomy.json');
+          if (a.isConnected) navigate({ view: 'settings', taxonomy: JSON.parse(text), taxonomySha: sha });
+        } catch (error) { if (a.isConnected) alert(`读取分类失败：${error.message}`); }
+        finally { a.removeAttribute('aria-busy'); }
+      });
       return a;
     })(),
   );
@@ -922,6 +1100,7 @@ async function init() {
     }
     if (!site.repo) throw new Error('\u65e0\u6cd5\u8bfb\u53d6\u7ad9\u70b9\u914d\u7f6e\u3002');
     _repo = site.repo; _branch = site.branch || 'main';
+    localPreview = site.localPreview === true && ['localhost', '127.0.0.1'].includes(location.hostname);
 
     // Check admin
     const me = await fetch('/api/auth/me', { credentials: 'include' }).then((r) => r.json());
@@ -931,14 +1110,7 @@ async function init() {
     }
     state.adminName = me.admin.login;
 
-    // Ensure GitHub write token (skip if already in sessionStorage)
-    loadToken();
-    if (_token) {
-      // Quick validity check in background; don't block render
-      ensureToken().catch(() => {});
-    } else {
-      await ensureToken();
-    }
+    if (!localPreview) loadToken();
 
     // Load index + taxonomy in parallel (index.json is static, taxonomy from same build)
     app.querySelector('.ed-load-msg').textContent = '\u6b63\u5728\u8f7d\u5165\u7d22\u5f15\u2026';
@@ -959,13 +1131,10 @@ async function init() {
     state.files = [...files];
 
     render();
-  } catch (err) {
-    if (err.message?.includes('\u5f39\u7a97') || err.message?.includes('token')) {
-      clearToken();
-      app.innerHTML = `<div style="display:grid;place-items:center;min-height:60vh;text-align:center;padding:40px"><p style="color:var(--muted)">\u6388\u6743\u5931\u8d25\uff1a${err.message}</p><button class="btn" onclick="location.reload()">\u91cd\u8bd5</button></div>`;
-    } else {
-      app.innerHTML = `<div style="display:grid;place-items:center;min-height:60vh;text-align:center;padding:40px"><p style="color:var(--muted)">${err.message || '\u521d\u59cb\u5316\u5931\u8d25'}</p><button class="btn" onclick="location.reload()">\u91cd\u8bd5</button></div>`;
-    }
+  } catch (error) {
+    app.replaceChildren(el('div', { class: 'ed-empty' },
+      el('p', { role: 'alert' }, error.message || '初始化失败'),
+      el('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, '重试')));
   }
 }
 

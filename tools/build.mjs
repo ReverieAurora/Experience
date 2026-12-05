@@ -11,7 +11,7 @@ async function readJson(file) {
   return JSON.parse(await readFile(file, 'utf8'));
 }
 
-async function listJson(dir) {
+export async function listJson(dir) {
   try {
     return (await readdir(dir, { withFileTypes: true }))
       .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
@@ -48,10 +48,10 @@ function date(value) {
   return Number.isFinite(time) ? new Date(time).toISOString() : '';
 }
 
-export async function buildIndex() {
+export async function buildIndex({ readContent = readJson, listContent = listJson } = {}) {
   const warnings = [];
   const warn = (file, message) => warnings.push(`${relative(docsRoot, file).split(sep).join('/')}: ${message}`);
-  const taxonomy = await readJson(join(contentRoot, 'taxonomy.json'));
+  const taxonomy = await readContent(join(contentRoot, 'taxonomy.json'));
   const evidenceIds = new Set((taxonomy.evidence || []).map((item) => item.id));
   const ids = new Map();
 
@@ -112,7 +112,7 @@ export async function buildIndex() {
     if (!/^[\w-]+$/.test(id)) { warn(file, '文件名只能包含字母、数字、- 和 _，已跳过'); return null; }
     if (ids.has(id)) { warn(file, `编号 ${id} 与 ${ids.get(id)} 重复，已跳过`); return null; }
     let data;
-    try { data = await readJson(file); }
+    try { data = await readContent(file); }
     catch (error) { warn(file, `JSON 无法解析（${error.message}），已跳过`); return null; }
     if (!text(data.title)) { warn(file, '缺少标题，已跳过'); return null; }
     ids.set(id, relative(docsRoot, file));
@@ -122,7 +122,7 @@ export async function buildIndex() {
   const experience = [];
   for (const category of taxonomy.categories || []) {
     const functions = new Set((category.functions || []).map((item) => item.id));
-    for (const file of await listJson(join(contentRoot, 'experience', category.id))) {
+    for (const file of await listContent(join(contentRoot, 'experience', category.id))) {
       const entry = await load(file);
       if (!entry) continue;
       const { data } = entry;
@@ -151,7 +151,7 @@ export async function buildIndex() {
   }
 
   const projects = [];
-  for (const file of await listJson(join(contentRoot, 'projects'))) {
+  for (const file of await listContent(join(contentRoot, 'projects'))) {
     const entry = await load(file);
     if (!entry) continue;
     const { data } = entry;
@@ -178,7 +178,7 @@ export async function buildIndex() {
   }
 
   const resources = [];
-  for (const file of await listJson(join(contentRoot, 'resources'))) {
+  for (const file of await listContent(join(contentRoot, 'resources'))) {
     const entry = await load(file);
     if (!entry) continue;
     const { data } = entry;
@@ -186,6 +186,7 @@ export async function buildIndex() {
     if (!url) { warn(file, '缺少有效的 HTTPS 链接，已跳过'); continue; }
     resources.push({
       id: entry.id,
+      path: entry.path,
       title: text(data.title),
       area: text(data.area),
       kind: text(data.kind),

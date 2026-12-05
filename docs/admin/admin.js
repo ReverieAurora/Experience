@@ -4,10 +4,11 @@ import { initShell } from '/assets/js/shell.js';
 initShell('admin');
 
 let _repo = '';
+let apiOrigin = 'https://api.github.com';
 
 // ── GitHub API helpers (read-only, no token needed for public repo) ───────────
 async function ghApi(path) {
-  const r = await fetch(`https://api.github.com/repos/${_repo}${path}`, {
+  const r = await fetch(`${apiOrigin}/repos/${_repo}${path}`, {
     headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
   });
   if (!r.ok) throw new Error(`GitHub API ${r.status}`);
@@ -17,7 +18,7 @@ async function ghApi(path) {
 // ── 1. Site status panel ──────────────────────────────────────────────────────
 async function loadStatus(data) {
   const rows = [
-    ['平台', 'Netlify Functions'],
+    ['平台', data.localPreview ? '本地预览' : 'Netlify Functions'],
     ['GitHub 登录', data.oauth ? '已配置' : '未配置 OAuth App', !data.oauth],
   ];
   $('#status').replaceChildren(
@@ -94,7 +95,7 @@ async function loadCommits() {
         el('a', { class: 'commit-msg', href: c.html_url, target: '_blank', rel: 'noopener' }, msg),
         el('span', { class: 'commit-meta' }, author + ' · ' + date));
     });
-    panel.replaceChildren(el('h2', {}, '最近改动'), ...rows);
+    panel.replaceChildren(el('h2', {}, '最近改动'), ...(rows.length ? rows : [el('p', { class: 'panel-desc' }, '暂无改动记录')]));
   } catch (err) {
     panel.replaceChildren(el('h2', {}, '最近改动'), el('p', { class: 'panel-desc' }, '读取失败：' + err.message));
   }
@@ -114,9 +115,9 @@ async function loadDeploy() {
         el('span', { class: level }, icon + ' ' + run.name),
         el('a', { class: 'commit-meta', href: run.html_url, target: '_blank', rel: 'noopener' }, date + ' ↗'));
     });
-    panel.replaceChildren(el('h2', {}, '部署状态'), ...(rows.length ? rows : [el('p', { class: 'panel-desc' }, '暂无构建记录')]));
+    panel.replaceChildren(el('h2', {}, 'GitHub Actions 构建'), ...(rows.length ? rows : [el('p', { class: 'panel-desc' }, '暂无构建记录')]));
   } catch (err) {
-    panel.replaceChildren(el('h2', {}, '部署状态'), el('p', { class: 'panel-desc' }, '读取失败：' + err.message));
+    panel.replaceChildren(el('h2', {}, 'GitHub Actions 构建'), el('p', { class: 'panel-desc' }, '读取失败：' + err.message));
   }
 }
 
@@ -128,7 +129,7 @@ async function loadTaxonomy() {
     const res = await fetch('/content/taxonomy.json', { cache: 'no-cache' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const taxonomy = await res.json();
-    const groups = {};
+    const groups = Object.create(null);
     for (const cat of taxonomy.categories || []) {
       (groups[cat.group] = groups[cat.group] || []).push(cat);
     }
@@ -154,6 +155,9 @@ async function loadTaxonomy() {
     if (!me.admin) { location.href = '/api/oauth/admin/start?next=/admin/'; return; }
     $('#admin-who').textContent = `当前管理员：@${me.admin.login}`;
     _repo = siteData.repo || '';
+    if (siteData.localPreview && ['localhost', '127.0.0.1'].includes(location.hostname)) {
+      apiOrigin = '/api/preview/repo';
+    }
 
     await Promise.all([
       loadStatus(siteData),
