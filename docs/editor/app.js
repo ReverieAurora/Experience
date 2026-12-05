@@ -122,7 +122,7 @@ function catById(id) {
 function contentType(path) {
   if (path?.includes('/experience/')) return 'experience';
   if (path?.includes('/projects/')) return 'projects';
-  if (path?.includes('/resources/')) return 'resources';
+  if (path?.includes('/resources/')) return 'resource';
   return 'experience';
 }
 
@@ -385,17 +385,17 @@ async function openFile(path) {
 // Template definitions
 const TEMPLATES = {
   experience: {
-    label: '\u9009\u578b\u7ecf\u9a8c',
-    desc: '\u8bb0\u5f55\u5668\u4ef6\u3001\u65b9\u6848\u9009\u578b\u7684\u5bfc\u56e0\u548c\u9a8c\u8bc1\u7ed3\u679c',
+    label: '\u6b63\u6587',
+    desc: '\u901a\u7528 Markdown \u6b63\u6587\uff0c\u9002\u5408\u9009\u578b\u7ecf\u9a8c\u7b49\u957f\u6587\u7ae0',
     icon: '\ud83d\udcdd',
   },
   projects: {
-    label: '\u9879\u76ee\u8bb0\u5f55',
-    desc: '\u8bb0\u5f55\u8d5b\u5b63\u3001\u9886\u57df\u3001\u53ef\u590d\u7528\u6a21\u5757\u548c\u5173\u8054\u8d44\u6e90',
-    icon: '\ud83d\udce6',
+    label: '\u9879\u76ee\u94fe\u63a5',
+    desc: '\u8bb0\u5f55\u9879\u76ee\u3001\u53ef\u590d\u7528\u6a21\u5757\u548c\u76f8\u5173\u8d44\u6e90\u94fe\u63a5',
+    icon: '\ud83d\udd17',
   },
   resource: {
-    label: '\u8d44\u6599\u63a8\u8350',
+    label: '\u5916\u90e8\u8d44\u6599',
     desc: '\u63a8\u8350\u6587\u6863\u3001\u6559\u6750\u3001\u5de5\u5177\u548c\u53c2\u8003\u94fe\u63a5',
     icon: '\ud83d\udcce',
   },
@@ -452,10 +452,10 @@ function createFromTemplate(tpl, cat) {
     entry = { title: '', summary: '', category: catId, function: cat?.functions?.[0]?.id ?? '', tags: [], evidence: 'none', body: '', links: [], author: '', date: dateLocal() };
   } else if (tpl === 'projects') {
     filePath = `docs/content/projects/${id}.json`;
-    entry = { title: '', summary: '', season: '', area: '', status: '\u7ef4\u62a4\u4e2d', reuse: '', tags: [], docs: '', repository: '', date: dateLocal() };
+    entry = { title: '', summary: '', season: '', area: '', status: '\u7ef4\u62a4\u4e2d', reuse: '', tags: [], docs: '', repository: '', body: '', date: dateLocal() };
   } else {
     filePath = `docs/content/resources/${id}.json`;
-    entry = { title: '', area: '', kind: '', publisher: '', summary: '', url: '', tags: [], date: dateLocal() };
+    entry = { title: '', area: '', kind: '', publisher: '', summary: '', url: '', tags: [], body: '', date: dateLocal() };
   }
   navigate({ view: 'edit', filePath, fileSha: null, entry, dirty: true, _tpl: tpl });
 }
@@ -541,7 +541,7 @@ function viewEdit() {
   delBtn.addEventListener('click', doDelete);
 
   // Template override: new entries can switch template
-  const effectiveTpl = state._tpl || contentType(state.filePath);
+  const effectiveTpl = (!state.fileSha && state._tpl) || contentType(state.filePath);
   const type = effectiveTpl;
 
   // Show template switcher for new (unsaved) entries
@@ -618,6 +618,8 @@ function viewEdit() {
         field('文档链接', input_({ placeholder: 'https://', maxlength: '400' }, e.docs, (v) => { e.docs = v; })),
         field('代码仓库', input_({ placeholder: 'https://github.com/...', maxlength: '400' }, e.repository, (v) => { e.repository = v; }))),
     );
+    const vditorContainer2 = el('div', { id: 'vditor-mount', style: 'margin-top:4px' });
+    formFields.push(el('div', { class: 'ed-field' }, el('span', {}, '正文（Markdown）'), vditorContainer2));
   } else {
     // resources
     formFields.push(
@@ -632,6 +634,8 @@ function viewEdit() {
       field('URL', input_({ type: 'url', placeholder: 'https://', maxlength: '600' }, e.url, (v) => { e.url = v; })),
       field('标签', tagsEditorSimple(e.tags, (v) => { e.tags = v; state.dirty = true; })),
     );
+    const vditorContainer3 = el('div', { id: 'vditor-mount', style: 'margin-top:4px' });
+    formFields.push(el('div', { class: 'ed-field' }, el('span', {}, '正文（Markdown）'), vditorContainer3));
   }
 
   const form = el('div', { class: 'ed-form' }, ...formFields);
@@ -643,8 +647,8 @@ function viewEdit() {
     wrap.append(foot);
   }
 
-  // After render, mount Vditor (experience only)
-  if (type === 'experience') {
+  // After render, mount Vditor (all templates with body)
+  if (type === 'experience' || type === 'projects' || type === 'resource') {
     requestAnimationFrame(async () => {
       const container = document.getElementById('vditor-mount');
       if (container) {
@@ -695,17 +699,17 @@ function idNameListEditor(items, onDirty, namePlaceholder) {
   const list = el('div', { class: 'tx-list' });
   const refresh = () => {
     list.replaceChildren(...items.map((item, i) => {
-      const row = el('div', { class: 'tx-row' },
+      const rm = el('button', { class: 'tx-del', type: 'button', title: '删除', onclick: () => { items.splice(i, 1); refresh(); onDirty(); } }, '×');
+      return el('div', { class: 'tx-row' },
         el('span', { class: 'tx-no' }, String(i + 1)),
         inlineEdit(item.name, (v) => { item.name = v; item.id = item.id || toSlug(v); onDirty(); }, namePlaceholder || '名称'),
         el('span', { class: 'tx-id' }, item.id || '—'),
-        el('button', { class: 'tx-del', type: 'button', title: '删除' }, '×'));
-      row.querySelector('.tx-del').addEventListener('click', () => { items.splice(i, 1); refresh(); onDirty(); });
-      return row;
+        rm);
     }));
     if (!items.length) list.appendChild(el('p', { class: 'ed-help' }, '（空列表）'));
   };
   refresh();
+  list._refresh = refresh;
   return list;
 }
 
@@ -713,20 +717,17 @@ function idNameListEditor(items, onDirty, namePlaceholder) {
 function rangePresetsEditor(presets, onDirty) {
   const wrap = el('div', { class: 'tx-presets' });
   const refresh = () => {
-    wrap.replaceChildren(...presets.map((p, i) => {
-      const row = el('div', { class: 'tx-preset-row' },
+    wrap.replaceChildren(...presets.map((p, i) =>
+      el('div', { class: 'tx-preset-row' },
         inlineEdit(p.name, (v) => { p.name = v; onDirty(); }, '参数名'),
         inlineEdit(p.unit, (v) => { p.unit = v; onDirty(); }, '单位'),
         inlineEdit(p.hint, (v) => { p.hint = v; onDirty(); }, '提示（可选）'),
-        el('button', { class: 'tx-del', type: 'button' }, '×'));
-      row.querySelector('.tx-del').addEventListener('click', () => { presets.splice(i, 1); refresh(); onDirty(); });
-      return row;
-    }));
-    const addBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加参数');
-    addBtn.addEventListener('click', () => { presets.push({ name: '', unit: '', hint: '' }); refresh(); onDirty(); });
+        el('button', { class: 'tx-del', type: 'button', onclick: () => { presets.splice(i, 1); refresh(); onDirty(); } }, '×'))));
+    const addBtn = el('button', { class: 'tx-add-sm', type: 'button', onclick: () => { presets.push({ name: '', unit: '', hint: '' }); refresh(); onDirty(); } }, '+ 添加参数');
     wrap.appendChild(addBtn);
   };
   refresh();
+  wrap._refresh = refresh;
   return wrap;
 }
 
@@ -742,10 +743,9 @@ function categoryCard(cat, onDelete, onDirty) {
         el('span', { class: 'tx-label' }, '组：'),
         inlineEdit(cat.group, (v) => { cat.group = v; onDirty(); }, '组名')),
       el('span', { class: 'tx-id' }, cat.id || '—'),
-      el('button', { class: 'tx-del', type: 'button', title: '删除分类' }, '×'));
+      el('button', { class: 'tx-del', type: 'button', title: '删除分类', onclick: onDelete }, '×'));
 
     header.querySelector('.tx-toggle').addEventListener('click', () => { open = !open; render(); });
-    header.querySelector('.tx-del').addEventListener('click', onDelete);
 
     if (!open) { card.replaceChildren(header); return; }
 
@@ -753,14 +753,14 @@ function categoryCard(cat, onDelete, onDirty) {
       el('span', { class: 'tx-label' }, '功能标签：'),
       inlineEdit(cat.functionLabel, (v) => { cat.functionLabel = v; onDirty(); }, '如“机构功能”'));
 
-    const fnsList = idNameListEditor(cat.functions, onDirty, '功能名');
+    const fnsList = idNameListEditor(cat.functions || [], onDirty, '功能名');
     const addFnBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加功能项');
     addFnBtn.addEventListener('click', () => {
       cat.functions.push({ id: '', name: '' });
       card.replaceChildren(); render(); onDirty();
     });
 
-    const presetsWrap = rangePresetsEditor(cat.rangePresets, onDirty);
+    const presetsWrap = rangePresetsEditor(cat.rangePresets || [], onDirty);
 
     card.replaceChildren(
       header,
@@ -794,19 +794,13 @@ function viewSiteSettings() {
     refreshCats(); onDirty();
   });
 
-  const evidenceList = idNameListEditor(taxo.evidence, onDirty, '验证方式名');
+  const evidenceList = idNameListEditor(taxo.evidence || [], onDirty, '验证方式名');
   const addEvidBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加验证方式');
-  addEvidBtn.addEventListener('click', () => { taxo.evidence.push({ id: '', name: '' }); refreshEvidence(); onDirty(); });
-  const refreshEvidence = () => {
-    evidenceList.replaceChildren(...idNameListEditor(taxo.evidence, onDirty, '验证方式名').childNodes);
-  };
+  addEvidBtn.addEventListener('click', () => { taxo.evidence.push({ id: '', name: '' }); evidenceList._refresh(); onDirty(); });
 
-  const statusList = simpleStringList(taxo.projectStatus, onDirty);
-  const refreshStatus = () => {
-    statusList.replaceChildren(...simpleStringList(taxo.projectStatus, onDirty).childNodes);
-  };
+  const statusList = simpleStringList(taxo.projectStatus || [], onDirty);
   const addStatusBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加状态');
-  addStatusBtn.addEventListener('click', () => { taxo.projectStatus.push(''); refreshStatus(); onDirty(); });
+  addStatusBtn.addEventListener('click', () => { taxo.projectStatus.push(''); statusList._refresh(); onDirty(); });
 
   const saveBtn = el('button', { class: 'btn', type: 'button' }, '保存分类设置');
   saveBtn.addEventListener('click', async () => {
@@ -846,16 +840,14 @@ function viewSiteSettings() {
 function simpleStringList(items, onDirty) {
   const list = el('div', { class: 'tx-list' });
   const refresh = () => {
-    list.replaceChildren(...items.map((item, i) => {
-      const row = el('div', { class: 'tx-row' },
+    list.replaceChildren(...items.map((item, i) =>
+      el('div', { class: 'tx-row' },
         el('span', { class: 'tx-no' }, String(i + 1)),
         inlineEdit(item, (v) => { items[i] = v; onDirty(); }, '状态名'),
-        el('button', { class: 'tx-del', type: 'button' }, '×'));
-      row.querySelector('.tx-del').addEventListener('click', () => { items.splice(i, 1); refresh(); onDirty(); });
-      return row;
-    }));
+        el('button', { class: 'tx-del', type: 'button', onclick: () => { items.splice(i, 1); refresh(); onDirty(); } }, '×'))));
   };
   refresh();
+  list._refresh = refresh;
   return list;
 }
 
