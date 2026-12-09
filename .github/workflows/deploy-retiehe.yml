@@ -1,0 +1,44 @@
+# Reuse the original Retiehe CLI deployment, on the compatibility branch only.
+name: Deploy to 热铁盒
+on:
+  push:
+    branches: [feature/retiehe-compatible]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: retiehe-site
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/feature/retiehe-compatible'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test Retiehe build and OAuth handlers locally
+        run: node --test tools/test-retiehe.mjs
+      - name: Prepare Retiehe output
+        env:
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          RTH_PUBLIC_URL: ${{ vars.RTH_PUBLIC_URL || vars.PUBLIC_URL || vars.SITE_URL }}
+          OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+          OAUTH_CLIENT_SECRET: ${{ secrets.OAUTH_CLIENT_SECRET }}
+          ADMIN_GITHUB_USERS: ${{ vars.ADMIN_GITHUB_USERS }}
+          MEMBER_GITHUB_USERS: ${{ vars.MEMBER_GITHUB_USERS }}
+          SESSION_DAYS: ${{ vars.SESSION_DAYS }}
+          ADMIN_HOURS: ${{ vars.ADMIN_HOURS }}
+          RTH_CONTENT_BRANCH: ${{ github.ref_name }}
+        run: node tools/build-retiehe.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Deploy to 热铁盒
+        env:
+          RTH_API_KEY: ${{ secrets.RTH_API_KEY }}
+          RTH_SITE: ${{ vars.RTH_SITE }}
+        run: |
+          test -n "$RTH_API_KEY" && test -n "$RTH_SITE" || { echo 'Configure RTH_API_KEY and RTH_SITE'; exit 1; }
+          deno run -Ar https://host.retiehe.com/cli deploy --site "$RTH_SITE" --outdir .retiehe-dist

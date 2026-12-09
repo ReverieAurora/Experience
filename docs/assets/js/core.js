@@ -47,7 +47,7 @@ export function savePreference(key, value) {
 
 let indexPromise;
 export function loadIndex() {
-  indexPromise ||= fetch('/data/index.json', { cache: 'no-cache' })
+  indexPromise ||= fetch('/data/index.node.js', { cache: 'no-cache' })
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
@@ -65,8 +65,8 @@ export function loadIndex() {
 
 let sitePromise;
 export function loadSite() {
-  // /api/site returns dynamic session data on 热铁盒 platform.
-  sitePromise ||= fetch('/api/site').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  // /site.node.js returns dynamic session data on 热铁盒 platform.
+  sitePromise ||= fetch('/site.node.js').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   return sitePromise;
 }
 

@@ -26,7 +26,7 @@ function notFound(message = '编号不存在，或这条记录已被移除。') 
 }
 
 async function loadBody(entry) {
-  const response = await fetch(`./${entry.path}`, { cache: 'no-cache' });
+  const response = await fetch(`/content.node.js?path=${encodeURIComponent(entry.path)}`, { credentials: 'include', cache: 'no-store' });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }

@@ -1,0 +1,86 @@
+// Use the existing Retiehe cloud-function interface. Pack the old signing helper and
+// config into each handler so execution doesn't depend on importing large site trees.
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildIndex, docsRoot } from './build.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 2 || args[0] !== '--outdir')) {
+  throw new Error('Usage: node tools/build-retiehe.mjs [--outdir <a new directory>]');
+}
+const out = resolve(args[1] || resolve(root, '.retiehe-dist'));
+const env = process.env;
+const admins = names(env.ADMIN_GITHUB_USERS);
+const publicUrl = (env.RTH_PUBLIC_URL || env.PUBLIC_URL || '').replace(/\/$/, '');
+let origin;
+try { origin = new URL(publicUrl); } catch { /* reported with missing configuration */ }
+const config = {
+  sessionSecret: env.SESSION_SECRET || '',
+  publicUrl,
+  github: {
+    clientId: env.OAUTH_CLIENT_ID || '',
+    clientSecret: env.OAUTH_CLIENT_SECRET || '',
+    admins,
+    members: [...new Set([...admins, ...names(env.MEMBER_GITHUB_USERS)])],
+  },
+  sessionDays: positive(env.SESSION_DAYS, 30),
+  adminHours: positive(env.ADMIN_HOURS, 12),
+};
+const invalid = [];
+if (config.sessionSecret.length < 32) invalid.push('SESSION_SECRET (32+ characters)');
+if (origin?.protocol !== 'https:' || origin.origin !== publicUrl) invalid.push('PUBLIC_URL (HTTPS origin)');
+if (!config.github.clientId) invalid.push('OAUTH_CLIENT_ID');
+if (!config.github.clientSecret) invalid.push('OAUTH_CLIENT_SECRET');
+if (!admins.length) invalid.push('ADMIN_GITHUB_USERS');
+if (invalid.length) throw new Error(`Missing/invalid Retiehe settings: ${invalid.join(', ')}`);
+
+function names(value) { return [...new Set(String(value || '').toLowerCase().split(/[\s,]+/).filter(Boolean))]; }
+function positive(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+const outputs = {
+  'site.node.js': 'site',
+  'auth/me.node.js': 'auth-me',
+  'auth/logout.node.js': 'auth-logout',
+  'oauth/member/start.node.js': 'oauth-member-start',
+  'oauth/admin/start.node.js': 'oauth-admin-start',
+  'oauth/editor/start.node.js': 'oauth-editor-start',
+  'oauth/member/callback.node.js': 'oauth-callback',
+  'data/index.node.js': 'data-index',
+  'content.node.js': 'content',
+};
+const read = (path) => readFile(resolve(root, path), 'utf8');
+const site = JSON.parse(await read('docs/site.json'));
+site.branch = env.RTH_CONTENT_BRANCH || 'feature/retiehe-compatible';
+const [{ index, warnings }, crypto, runtime, inscription] = await Promise.all([
+  buildIndex(), read('tools/retiehe/crypto.js'), read('tools/retiehe/runtime.js'), read('docs/assets/img/inscription.svg'),
+]);
+for (const warning of warnings) console.warn(warning);
+const content = Object.create(null);
+for (const { path } of [...index.experience, ...index.projects, ...index.resources]) {
+  content[path] = JSON.parse(await read(`docs/${path}`));
+}
+const setups = {
+  'site': `const SITE = ${JSON.stringify(site)};`,
+  'content': `const CONTENT = ${JSON.stringify(content)};`,
+  'data-index': `const INDEX = ${JSON.stringify(index)};`,
+};
+const source = await Promise.all(Object.entries(outputs).map(async ([target, handler]) => [target,
+  `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
+]));
+// Refuse to overwrite an output directory (including the source tree) or reuse stale assets.
+await mkdir(out, { mode: 0o700 });
+const excluded = new Set(['content', 'data', '_lib', 'oauth', 'auth', 'site.node.js', 'content.node.js', 'assets/img/inscription.svg', 'assets/img/inscription.node.js']);
+await cp(docsRoot, out, { recursive: true, filter(src) {
+  return !excluded.has(relative(docsRoot, src).split(sep).join('/'));
+} });
+source.push(['assets/img/inscription.node.js', `res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');\nres.setHeader('Cache-Control', 'public, max-age=86400');\ndocument.write(${JSON.stringify(inscription)});\n`]);
+for (const [target, text] of source) {
+  const file = resolve(out, target);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, text, { encoding: 'utf8', mode: 0o600 });
+}
+console.log(`Retiehe deployment: ${out} (${index.experience.length} notes, ${index.projects.length} projects, ${index.resources.length} resources)`);

@@ -1,12 +1,13 @@
 {
   "name": "robotics-field-notes",
   "version": "2.0.0",
-  "description": "机你太美 · 经验库（热铁盒 Serverless 版）",
+  "description": "机你太美 · 经验库（热铁盒适配分支）",
   "type": "module",
   "scripts": {
     "build": "node tools/build.mjs",
+    "build:retiehe": "node tools/build-retiehe.mjs",
     "preview": "node tools/serve.mjs",
-    "import-accounts": "node tools/import-accounts.mjs"
+    "test:retiehe": "node --test tools/test-retiehe.mjs"
   },
   "engines": {
     "node": ">=20"

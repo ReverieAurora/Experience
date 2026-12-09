@@ -13,7 +13,7 @@
     var _ac=JSON.parse(sessionStorage.getItem(_AK)||"null");
     if(_ac&&Date.now()-_ac.t<_AT){_ap(_ac.d);return;}
   }catch(e){}
-  fetch("/api/auth/me",{credentials:"include"})
+  fetch("/auth/me.node.js",{credentials:"include"})
     .then(function(r){return r.ok?r.json():{user:null};})
     .then(function(d){
       try{sessionStorage.setItem(_AK,JSON.stringify({d:d,t:Date.now()}));}catch(e){}

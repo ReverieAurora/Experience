@@ -13,7 +13,7 @@
     var _ac=JSON.parse(sessionStorage.getItem(_AK)||"null");
     if(_ac&&Date.now()-_ac.t<_AT){_ap(_ac.d);return;}
   }catch(e){}
-  fetch("/api/auth/me",{credentials:"include"})
+  fetch("/auth/me.node.js",{credentials:"include"})
     .then(function(r){return r.ok?r.json():{user:null};})
     .then(function(d){
       try{sessionStorage.setItem(_AK,JSON.stringify({d:d,t:Date.now()}));}catch(e){}
@@ -53,7 +53,7 @@
           </div>
         </div>
         <figure class="hero-art">
-          <object type="image/svg+xml" data="./assets/img/inscription.svg" width="693" aria-label="ROBOCON 手写寄语：全国大学生机器人大赛为国家培养了大量的科技人才。让我们一起把大赛办得更好。"></object>
+          <object type="image/svg+xml" data="./assets/img/inscription.node.js" width="693" aria-label="ROBOCON 手写寄语：全国大学生机器人大赛为国家培养了大量的科技人才。让我们一起把大赛办得更好。"></object>
           <figcaption>— ROBOCON</figcaption>
         </figure>
       </div>

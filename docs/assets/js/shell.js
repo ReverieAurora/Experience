@@ -46,9 +46,9 @@ function accountButton() {
     const who = site.user ? (site.user.name || site.user.username) : `@${site.admin.login}`;
     const logout = el('button', { type: 'button', role: 'menuitem' }, '退出登录');
     logout.addEventListener('click', async () => {
-      await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+      await fetch('/auth/logout.node.js', { method: 'POST' }).catch(() => {});
       try { sessionStorage.removeItem('rfn.auth'); } catch (e) {}
-      location.href = '/login';
+      location.href = '/login.html';
     });
     menu.append(
       el('p', {}, '已登录', el('b', {}, who)),

@@ -69,7 +69,7 @@ function clearToken() { _token = ''; try { sessionStorage.removeItem(TOKEN_KEY);
 
 function requestToken() {
   return new Promise((resolve, reject) => {
-    const popup = window.open('/api/oauth/editor/start', '_blank', 'width=640,height=720');
+    const popup = window.open('/oauth/editor/start.node.js', '_blank', 'width=640,height=720');
     if (!popup) { reject(new Error('弹窗被浏览器阻止，请允许弹窗后重试。')); return; }
     const tid = setTimeout(() => {
       window.removeEventListener('message', onMsg);
@@ -326,7 +326,7 @@ function linksEditor(links, onChange) {
 // Load list metadata from the built index (fast, no per-file GitHub reads).
 // state.index mirrors /data/index.json: { experience: [], projects: [], resources: [] }
 async function loadIndexMeta() {
-  const res = await fetch('/data/index.json', { cache: 'no-cache' });
+  const res = await fetch('/data/index.node.js', { cache: 'no-cache' });
   if (!res.ok) throw new Error(`\u7d22\u5f15\u8bfb\u53d6\u5931\u8d25 (HTTP ${res.status})`);
   const index = await res.json();
   state.index = index;
@@ -1095,7 +1095,7 @@ async function init() {
       if (cached && Date.now() - cached.t < 60_000) site = cached.v;
     } catch {}
     if (!site) {
-      site = await fetch('/api/site', { credentials: 'include' }).then((r) => r.json());
+      site = await fetch('/site.node.js', { credentials: 'include' }).then((r) => r.json());
       try { sessionStorage.setItem('rfn.site', JSON.stringify({ t: Date.now(), v: site })); } catch {}
     }
     if (!site.repo) throw new Error('\u65e0\u6cd5\u8bfb\u53d6\u7ad9\u70b9\u914d\u7f6e\u3002');
@@ -1103,9 +1103,9 @@ async function init() {
     localPreview = site.localPreview === true && ['localhost', '127.0.0.1'].includes(location.hostname);
 
     // Check admin
-    const me = await fetch('/api/auth/me', { credentials: 'include' }).then((r) => r.json());
+    const me = await fetch('/auth/me.node.js', { credentials: 'include' }).then((r) => r.json());
     if (!me.admin) {
-      location.href = '/api/oauth/admin/start?next=/editor/';
+      location.href = '/oauth/admin/start.node.js?next=/editor/';
       return;
     }
     state.adminName = me.admin.login;
@@ -1115,11 +1115,11 @@ async function init() {
     // Load index + taxonomy in parallel (index.json is static, taxonomy from same build)
     app.querySelector('.ed-load-msg').textContent = '\u6b63\u5728\u8f7d\u5165\u7d22\u5f15\u2026';
     const [indexData, taxoResult] = await Promise.all([
-      fetch('/data/index.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`\u7d22\u5f15\u8bfb\u53d6\u5931\u8d25 (HTTP ${r.status})`); return r.json(); }),
-      fetch('/content/taxonomy.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`\u5206\u7c7b\u914d\u7f6e\u8bfb\u53d6\u5931\u8d25 (HTTP ${r.status})`); return r.json(); }),
+      fetch('/data/index.node.js', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`\u7d22\u5f15\u8bfb\u53d6\u5931\u8d25 (HTTP ${r.status})`); return r.json(); }),
+      Promise.resolve(null),
     ]);
     state.index = indexData;
-    state.taxonomy = indexData.taxonomy || taxoResult;
+    state.taxonomy = indexData.taxonomy;
 
     // Derive file list from index
     const files = new Set();
