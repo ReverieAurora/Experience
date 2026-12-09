@@ -3,7 +3,6 @@
 const ACCOUNT_RE = /^[a-z0-9][a-z0-9_.-]{1,31}$/;
 const SCRYPT = { N: 32768, r: 8, p: 1, maxmem: 96 * 1024 * 1024 };
 let _accountDb;
-let _dummyHash;
 function accountDb() { _accountDb ||= new Database('accounts'); return _accountDb; }
 function normalizeUsername(value) { return String(value || '').trim().toLowerCase(); }
 function accountKey(username) { return 'acct_' + [...normalizeUsername(username)].map(c => c.codePointAt(0).toString(16).padStart(4, '0')).join(''); }
@@ -44,21 +43,18 @@ async function hashPassword(password) {
   return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${encode64(salt)}$${encode64(hash)}`;
 }
 async function verifyPassword(password, stored) {
-  const candidate = typeof password === 'string' ? password.slice(0, 129) : '';
   const parts = String(stored || '').split('$');
   const valid = parts.length === 6 && parts[0] === 'scrypt' && parts[1] === String(SCRYPT.N)
-    && parts[2] === String(SCRYPT.r) && parts[3] === String(SCRYPT.p);
-  if (!valid) {
-    _dummyHash ||= hashPassword('retiehe-dummy-password-not-valid');
-    const dummy = await _dummyHash;
-    await verifyPassword(candidate, dummy);
-    return false;
+    && parts[2] === String(SCRYPT.r) && parts[3] === String(SCRYPT.p) && parts[4].length === 22 && parts[5].length === 86;
+  const actual = await deriveScrypt(password, valid ? decode64(parts[4]) : new Uint8Array(16));
+  return valid && timingSafeEqual(actual, decode64(parts[5]));
+}
+function accountVersion() { return encode64(randomBytes(18)); }
+async function ensureAccountUnchanged(user) {
+  const current = await getAccount(user.username);
+  if (JSON.stringify(current) !== JSON.stringify(user)) {
+    throw Object.assign(new Error('账号已更新，请刷新后重试。'), { status: 409 });
   }
-  try {
-    const expected = decode64(parts[5]);
-    const actual = await deriveScrypt(candidate, decode64(parts[4]));
-    return expected.length === actual.length && require('crypto').timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
-  } catch { return false; }
 }
 function generatePassword() {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -72,8 +68,10 @@ async function createAccount({ username, name = '', note = '', password }) {
   note = String(note || '').trim().slice(0, 200);
   checkAccountInput(username, password);
   if (await getAccount(username)) throw Object.assign(new Error(`账号 ${username} 已存在。`), { status: 409 });
+  const passwordHash = await hashPassword(password);
+  if (await getAccount(username)) throw Object.assign(new Error(`账号 ${username} 已存在。`), { status: 409 });
   const now = new Date().toISOString();
-  const user = { username, name, note, passwordHash: await hashPassword(password), disabled: false, mustChangePassword: true, version: 1,
+  const user = { username, name, note, passwordHash, disabled: false, mustChangePassword: true, version: accountVersion(),
     createdAt: now, updatedAt: now };
   accountDb().set(accountKey(username), JSON.stringify(user));
   return accountView(user);
@@ -82,20 +80,22 @@ async function updateAccount(username, changes = {}) {
   username = normalizeUsername(username);
   const user = await getAccount(username);
   if (!user) throw Object.assign(new Error('账号不存在。'), { status: 404 });
+  const original = { ...user };
   if (changes.name != null) user.name = String(changes.name).trim().slice(0, 40);
   if (changes.note != null) user.note = String(changes.note).trim().slice(0, 200);
   if (changes.disabled != null) {
     user.disabled = changes.disabled === true || changes.disabled === 'true';
-    if (user.disabled) user.version++;
+    if (user.disabled) user.version = accountVersion();
   }
   if (changes.password != null) {
     checkAccountInput(username, changes.password);
     user.passwordHash = await hashPassword(changes.password);
     user.mustChangePassword = true;
-    user.version++;
+    user.version = accountVersion();
   }
-  if (changes.signOut) user.version++;
+  if (changes.signOut) user.version = accountVersion();
   user.updatedAt = new Date().toISOString();
+  await ensureAccountUnchanged(original);
   accountDb().set(accountKey(username), JSON.stringify(user));
   const login = await accountDb().get('last_' + accountKey(username).slice(5));
   return accountView(user, login || null);

@@ -37,5 +37,5 @@ serve(async () => {
   cookies.push(isAdmin ? await make(ADMIN, config.adminHours * 3_600_000) : hostCookie(ADMIN, '', 0));
   const next = safeNext(state.next, state.flow === 'admin' ? '/admin/' : '/');
   // Keep the existing Retiehe callback behavior: distinct cookies plus an HTML redirect.
-  return html(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${safeHtml(next)}"><title>跳转中…</title><p>正在登录，马上跳转…</p><a href="${safeHtml(next)}">继续</a><script>try{sessionStorage.removeItem('rfn.auth');sessionStorage.removeItem('rfn.site')}catch{}location.replace(${JSON.stringify(next)})</script>`, 200, cookies);
+  return html(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${safeHtml(next)}"><title>跳转中…</title><p>正在登录，马上跳转…</p><a href="${safeHtml(next)}">继续</a><script>try{sessionStorage.removeItem('rfn.auth');sessionStorage.removeItem('rfn.site')}catch{}location.replace(${JSON.stringify(next).replace(/</g, '\\u003c')})</script>`, 200, cookies);
 });

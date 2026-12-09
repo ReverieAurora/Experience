@@ -1,5 +1,4 @@
-// Retiehe provides req/res/document; the previous implementation also used
-// setHeader('Set-Cookie', string[]) and treats response termination as normal.
+// Retiehe provides req/res/document. res.cookie accepts maxAge in milliseconds.
 const CALLBACK = '/oauth/member/callback.node.js';
 const MEMBER = '__Host-fn_session';
 const ADMIN = '__Host-fn_admin';
@@ -16,15 +15,18 @@ function safeHtml(value) {
   return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 function hostCookie(name, value, age) {
-  return `${name}=${encodeURIComponent(value)}; Max-Age=${Math.floor(age / 1000)}; Path=/; Secure; HttpOnly; SameSite=Lax`;
+  return { name, value, options: { maxAge: age, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' } };
 }
 function cookie(name) { return req.cookies?.[name] || ''; }
+function setCookies(cookies = []) {
+  for (const { name, value, options } of cookies) res.cookie(name, value, options);
+}
 function reply(type, status, cookies, extra = {}) {
   res.status(status);
   res.setHeader('Content-Type', `${type}; charset=utf-8`);
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  if (cookies?.length) res.setHeader('Set-Cookie', cookies);
+  setCookies(cookies || []);
   for (const [key, value] of Object.entries(extra)) res.setHeader(key, value);
 }
 function json(data, status = 200, cookies, extra) {
@@ -76,7 +78,7 @@ async function startOAuth(flow, next, gh) {
   });
   if (flow === 'editor') params.set('scope', 'repo');
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Set-Cookie', [hostCookie(stateCookie(flow), state, STATE_AGE)]);
+  setCookies([hostCookie(stateCookie(flow), state, STATE_AGE)]);
   return res.redirect('https://github.com/login/oauth/authorize?' + params);
 }
 async function exchangeToken(code) {

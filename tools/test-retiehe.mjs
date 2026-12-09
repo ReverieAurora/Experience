@@ -196,6 +196,15 @@ test('KV password accounts: create, login, signed session, status revocation and
   const oldSession = createResponse();
   await runRoute(meRoute, { method: 'GET', body: {}, query: {}, cookies: { '__Host-fn_session': oldToken }, headers: {} }, oldSession);
   assert.equal(JSON.parse(oldSession.body).user, null);
+  const deleted = createResponse();
+  await runRoute(manageRoute, { method: 'DELETE', query: { u: 'member.one' }, cookies: adminCookies, headers: { origin: env.PUBLIC_URL } }, deleted);
+  assert.equal(deleted.statusCode, 200);
+  const recreated = createResponse();
+  await runRoute(adminRoute, { method: 'POST', body: { username: 'member.one', password: 'Other-Password-03' }, cookies: adminCookies, headers: { origin: env.PUBLIC_URL } }, recreated);
+  assert.equal(recreated.statusCode, 201);
+  const stale = createResponse();
+  await runRoute(meRoute, { cookies: { '__Host-fn_session': newToken } }, stale);
+  assert.equal(JSON.parse(stale.body).user, null);
 });
 
 test('CSV import generates one-time credentials and persists only password hashes', async () => {
@@ -236,6 +245,11 @@ function createResponse() {
   let finish;
   const response = { statusCode: 200, headers: {}, body: '', location: '', done: new Promise(resolve => { finish = resolve; }),
     setHeader(key, value) { this.headers[key] = value; },
+    cookie(name, value, options) {
+      (this.headers['Set-Cookie'] ||= []).push(`${name}=${encodeURIComponent(value)}; Max-Age=${Math.floor(options.maxAge / 1000)}; Path=${options.path}; Secure; HttpOnly; SameSite=${options.sameSite}`);
+      assert.equal(options.secure, true);
+      assert.equal(options.httpOnly, true);
+    },
     status(code) { this.statusCode = code; },
     json(data) { this.body = JSON.stringify(data); finish(); throw Object.assign(new Error('Response ended'), { name: 'RuntimeExit' }); },
     redirect(url) { this.location = url; finish(); throw Object.assign(new Error('Response ended'), { name: 'RuntimeExit' }); },

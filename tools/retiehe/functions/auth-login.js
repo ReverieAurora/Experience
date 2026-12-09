@@ -4,11 +4,10 @@ serve(async () => {
   const body = req.body || {};
   const username = normalizeUsername(body.username);
   const password = typeof body.password === 'string' ? body.password : '';
-  if (!username || !password || username.length > 32 || password.length > 128) {
-    await verifyPassword('', null);
+  if (!ACCOUNT_RE.test(username) || !password || password.length > 128) {
     return json({ error: '用户名或密码不正确。' }, 401);
   }
-  const ip = String(req.ip || req.headers?.['x-forwarded-for'] || 'unknown').split(',')[0].trim().slice(0, 100);
+  const ip = String(req.ip || 'unknown');
   const ipKey = limitKey('ip', ip), userKey = limitKey('user', username);
   const [ipWait, userWait] = await Promise.all([limitWait(ipKey, 20), limitWait(userKey, 8)]);
   if (ipWait || userWait) return json({ error: '尝试次数过多，请稍后再试。' }, 429, null, { 'Retry-After': String(Math.max(ipWait, userWait)) });
@@ -18,7 +17,8 @@ serve(async () => {
     await Promise.all([recordFailure(ipKey), recordFailure(userKey)]);
     return json({ error: '用户名或密码不正确。' }, 401);
   }
-  await clearFailure(userKey);
+  await ensureAccountUnchanged(user);
+  clearFailure(userKey);
   await touchAccountLogin(username);
   const age = config.sessionDays * 86_400_000;
   const token = await seal({ typ: 'account', u: username, v: user.version, n: user.name || username,
@@ -26,5 +26,5 @@ serve(async () => {
   const next = safeNext(body.next, '/');
   const destination = user.mustChangePassword ? passwordPageUrl(next) : next;
   return json({ ok: true, next: destination, mustChangePassword: Boolean(user.mustChangePassword) }, 200,
-    [hostCookie(MEMBER, token, age)]);
+    [hostCookie(MEMBER, token, age), hostCookie(ADMIN, '', 0)]);
 });

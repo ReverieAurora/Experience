@@ -40,8 +40,7 @@
   .taxonomy-group-name { padding-top: 0; }
 }
 @media (max-width: 600px) {
-  .users th:nth-child(4), .users td:nth-child(4),
-  .users th:nth-child(5), .users td:nth-child(5) { display: none; }
+  .users th:nth-child(4), .users td:nth-child(4) { display: none; }
 }
 
 /* Taxonomy panel */

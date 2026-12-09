@@ -8,12 +8,14 @@ serve(async () => {
   const body = req.body || {};
   const oldPassword = typeof body.oldPassword === 'string' ? body.oldPassword : '';
   const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
-  if (!await verifyPassword(oldPassword, user.passwordHash)) return json({ error: '当前密码不正确。' }, 400);
+  if (!oldPassword || oldPassword.length > 128 || !await verifyPassword(oldPassword, user.passwordHash)) return json({ error: '当前密码不正确。' }, 400);
   checkAccountInput(user.username, newPassword);
-  if (oldPassword === newPassword) return json({ error: '新密码不能与当前密码相同。' }, 400);
-  user.passwordHash = await hashPassword(newPassword);
+  if (oldPassword.normalize('NFKC') === newPassword.normalize('NFKC')) return json({ error: '新密码不能与当前密码相同。' }, 400);
+  const passwordHash = await hashPassword(newPassword);
+  await ensureAccountUnchanged(user);
+  user.passwordHash = passwordHash;
   user.mustChangePassword = false;
-  user.version++;
+  user.version = accountVersion();
   user.updatedAt = new Date().toISOString();
   accountDb().set(accountKey(user.username), JSON.stringify(user));
   const age = Math.max(0, payload.e - Date.now());
