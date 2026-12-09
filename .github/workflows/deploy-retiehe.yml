@@ -42,6 +42,15 @@ jobs:
         run: |
           test -n "$RTH_API_KEY" && test -n "$RTH_SITE" || { echo 'Configure RTH_API_KEY and RTH_SITE'; exit 1; }
           deno run -Ar https://host.retiehe.com/cli deploy --site "$RTH_SITE" --outdir .retiehe-dist
+      - name: Check deployed runtime capabilities
+        env:
+          SITE_ORIGIN: ${{ vars.RTH_PUBLIC_URL || vars.PUBLIC_URL || vars.SITE_URL }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          ADMIN_GITHUB_USERS: ${{ vars.ADMIN_GITHUB_USERS }}
+        run: |
+          token="$(node -e 'const {createHmac}=require("node:crypto");const gh=process.env.ADMIN_GITHUB_USERS.split(/[\s,]+/).find(Boolean).toLowerCase();const body=Buffer.from(JSON.stringify({gh,aud:"__Host-fn_admin",e:Date.now()+60000})).toString("base64url");process.stdout.write(body+"."+createHmac("sha256",process.env.SESSION_SECRET).update(body).digest("base64url"))')"
+          echo "::add-mask::$token"
+          curl -sS --max-time 15 -b "__Host-fn_admin=$token" "${SITE_ORIGIN%/}/api/admin/users.node.js?check=runtime"
       - name: Check deployed login endpoints
         env:
           SITE_ORIGIN: ${{ vars.RTH_PUBLIC_URL || vars.PUBLIC_URL || vars.SITE_URL }}
@@ -51,7 +60,7 @@ jobs:
           headers="$(mktemp)"
           trap 'rm -f "$headers"' EXIT
           for attempt in {1..6}; do
-            if page="$(curl -fsS --max-time 15 "$site/login.html?check=${GITHUB_SHA}")" && grep -q 'id="password-login-form"' <<< "$page"; then
+            if page="$(curl -fsS --max-time 15 -A "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36" "$site/login.html?check=${GITHUB_SHA}")" && grep -q 'id="password-login-form"' <<< "$page"; then
               break
             fi
             if [ "$attempt" -eq 6 ]; then
