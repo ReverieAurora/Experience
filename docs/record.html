@@ -7,16 +7,18 @@
   var _AK="rfn.auth",_AT=60000;
   function _ap(d){
     if(!d.user){location.replace("/login.html?next="+encodeURIComponent(location.pathname+location.search));}
+    else if(d.user.mustChangePassword){location.replace("/account/password.html?next="+encodeURIComponent(location.pathname+location.search));}
     else{document.documentElement.style.visibility="";}
   }
   try{
     var _ac=JSON.parse(sessionStorage.getItem(_AK)||"null");
-    if(_ac&&Date.now()-_ac.t<_AT){_ap(_ac.d);return;}
+    if(_ac&&_ac.d&&_ac.d.user&&Date.now()-_ac.t<_AT){_ap(_ac.d);return;}
+    if(_ac&&!_ac.d?.user)sessionStorage.removeItem(_AK);
   }catch(e){}
   fetch("/auth/me.node.js",{credentials:"include"})
     .then(function(r){return r.ok?r.json():{user:null};})
     .then(function(d){
-      try{sessionStorage.setItem(_AK,JSON.stringify({d:d,t:Date.now()}));}catch(e){}
+      try{if(d.user)sessionStorage.setItem(_AK,JSON.stringify({d:d,t:Date.now()}));else sessionStorage.removeItem(_AK);}catch(e){}
       _ap(d);
     })
     .catch(function(){document.documentElement.style.visibility="";});

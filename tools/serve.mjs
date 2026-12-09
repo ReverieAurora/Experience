@@ -19,12 +19,24 @@ const types = {
 };
 
 const edits = new Map();
-const user = { username: 'local-test', name: '本地预览' };
-const admin = { login: user.username };
+let user = { username: 'local-test', name: '本地预览' };
+let admin = { login: user.username };
+const previewAccounts = new Map();
 const shaOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const sendJson = (response, data, status = 200) => response.writeHead(status, {
   'content-type': types['.json'], 'cache-control': 'no-store',
 }).end(JSON.stringify(data));
+
+const previewHash = password => createHash('sha256').update(String(password)).digest('hex');
+const previewPassword = () => { const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789', bytes = Array.from(crypto.getRandomValues(new Uint8Array(15)), n => alphabet[n % alphabet.length]); return `${bytes.slice(0,5).join('')}-${bytes.slice(5,10).join('')}-${bytes.slice(10).join('')}`; };
+async function readJson(request) {
+  let input = '';
+  for await (const chunk of request) {
+    input += chunk.toString('utf8');
+    if (input.length > 2 * 1024 * 1024) throw Object.assign(new Error('请求过大。'), { status: 413 });
+  }
+  try { return input ? JSON.parse(input) : {}; } catch { throw Object.assign(new Error('JSON 格式不正确。'), { status: 400 }); }
+}
 
 async function repoPreview(request, response, path) {
   const prefix = `api/preview/repo/repos/${site.repo}/`;
@@ -52,6 +64,7 @@ async function repoPreview(request, response, path) {
     if (input.length > 8 * 1024 * 1024) return sendJson(response, { message: '文件过大。' }, 413);
   }
   const body = JSON.parse(input);
+  if (file.startsWith('media/') && Buffer.from(body.content || '', 'base64').length > 4 * 1024 * 1024) return sendJson(response, { message: '热铁盒限制图片不超过 4 MB。' }, 413);
   if (edits.has(file)) current = edits.get(file);
   if ((current ? shaOf(current) : undefined) !== body.sha) {
     return sendJson(response, { message: '版本冲突。' }, 409);
@@ -77,6 +90,55 @@ createServer(async (request, response) => {
   }
   path = path.slice(base.length);
   try {
+    if (path === 'auth/login.node.js' && request.method === 'POST') {
+      const body = await readJson(request), username = String(body.username || '').trim().toLowerCase(), password = String(body.password || '');
+      const isPresetMember = username === 'preview-member' && password === 'preview-only';
+      const isPresetAdmin = username === 'local-test' && password === 'preview-only';
+      const imported = previewAccounts.get(username);
+      if (!username || !(isPresetMember || isPresetAdmin || (imported && imported.passwordHash === previewHash(password) && !imported.disabled))) return sendJson(response, { error: '本地预览：账号或密码不正确。' }, 401);
+      user = { username, name: imported?.name || (isPresetAdmin ? '本地管理员' : '本地预览队员'), mustChangePassword: Boolean(imported?.mustChangePassword) };
+      admin = isPresetAdmin ? { login: 'local-test' } : null;
+      const next = String(body.next || '/');
+      return sendJson(response, { ok: true, next: imported?.mustChangePassword ? `/account/password.html?next=${encodeURIComponent(next)}` : next });
+    }
+    if (path === 'auth/password.node.js' && request.method === 'POST') {
+      const body = await readJson(request), username = user?.username || '';
+      const account = previewAccounts.get(username);
+      if (!account || account.passwordHash !== previewHash(body.oldPassword || '')) return sendJson(response, { error: '当前密码不正确。' }, 400);
+      if (typeof body.newPassword !== 'string' || body.newPassword.length < 12 || body.newPassword.length > 128) return sendJson(response, { error: '新密码长度需为 12–128 位。' }, 400);
+      account.passwordHash = previewHash(body.newPassword); account.mustChangePassword = false; account.version++;
+      user.mustChangePassword = false;
+      return sendJson(response, { ok: true, next: String(body.next || '/') });
+    }
+    if (path === 'api/admin/users.node.js' || path === 'api/admin/users/import.node.js' || path === 'api/admin/users/manage.node.js') {
+      if (!admin) return sendJson(response, { error: '本地预览管理员未登录。' }, 401);
+      if (path === 'api/admin/users.node.js' && request.method === 'GET') return sendJson(response, { users: [...previewAccounts.values()].map(({ password, passwordHash, ...row }) => row) });
+      if (path === 'api/admin/users.node.js' && request.method === 'POST') {
+        const body = await readJson(request), username = String(body.username || '').trim().toLowerCase();
+        if (!/^[a-z0-9][a-z0-9_.-]{1,31}$/.test(username)) return sendJson(response, { error: '用户名格式不正确。' }, 400);
+        if (previewAccounts.has(username)) return sendJson(response, { error: '账号已存在。' }, 409);
+        const password = body.password || previewPassword();
+        const row = { username, name: String(body.name || ''), note: String(body.note || ''), disabled: false, mustChangePassword: true, version: 1, createdAt: new Date().toISOString(), lastLoginAt: null };
+        previewAccounts.set(username, { ...row, passwordHash: previewHash(password) });
+        return sendJson(response, { user: row, password: body.password ? null : password }, 201);
+      }
+      if (path === 'api/admin/users/import.node.js' && request.method === 'POST') {
+        const body = await readJson(request), lines = String(body.csv || '').split(/\r?\n/).filter(line => line.trim());
+        const rows = lines.slice(/^username,/i.test(lines[0] || '') ? 1 : 0).map(line => line.split(',').map(value => value.trim()));
+        const names = new Set();
+        for (const row of rows) { const name = (row[0] || '').toLowerCase(); if (!/^[a-z0-9][a-z0-9_.-]{1,31}$/.test(name) || names.has(name) || previewAccounts.has(name)) return sendJson(response, { error: `账号 ${name || '（空）'} 格式错误或已存在。` }, 409); names.add(name); }
+        const created = [], credentials = [];
+        for (const row of rows) { const [raw, display = '', note = '', given = ''] = row, username = raw.toLowerCase(), password = given || previewPassword(); const entry = { username, name: display, note, disabled: false, mustChangePassword: true, version: 1, createdAt: new Date().toISOString(), lastLoginAt: null }; previewAccounts.set(username, { ...entry, passwordHash: previewHash(password) }); created.push(entry); if (!given) credentials.push({ username, password }); }
+        return sendJson(response, { users: created, credentials });
+      }
+      if (path === 'api/admin/users/manage.node.js') {
+        const username = String(url.searchParams.get('u') || '').toLowerCase(), entry = previewAccounts.get(username);
+        if (!entry) return sendJson(response, { error: '账号不存在。' }, 404);
+        if (request.method === 'DELETE') { previewAccounts.delete(username); return sendJson(response, { ok: true }); }
+        if (request.method === 'PATCH') { const body = await readJson(request); if (body.name != null) entry.name = String(body.name); if (body.note != null) entry.note = String(body.note); if (body.disabled != null) { entry.disabled = Boolean(body.disabled); if(entry.disabled)entry.version++; } if (body.resetPassword) { entry.password = previewPassword(); entry.passwordHash = previewHash(entry.password); entry.mustChangePassword = true; entry.version++; } const { password, passwordHash, ...view } = entry; return sendJson(response, { user: view, password: body.resetPassword ? entry.password : null }); }
+      }
+      return sendJson(response, { error: '本地预览不支持此操作。' }, 405);
+    }
     if (['site.node.js', 'api/site'].includes(path)) return sendJson(response, { ...site, user, admin, oauth: true, platform: '本地预览', localPreview: true });
     if (['auth/me.node.js', 'api/auth/me'].includes(path)) return sendJson(response, { user, admin });
     if (['content.node.js', 'api/content'].includes(path)) {
@@ -85,7 +147,7 @@ createServer(async (request, response) => {
       const value = edits.has(key) ? edits.get(key) : await readFile(join(docsRoot, key)).catch(() => null);
       return value ? sendJson(response, JSON.parse(value.toString('utf8'))) : sendJson(response, { error: 'Not found' }, 404);
     }
-    if (['auth/logout.node.js', 'api/auth/logout'].includes(path) && request.method === 'POST') return sendJson(response, { ok: true });
+    if (['auth/logout.node.js', 'api/auth/logout'].includes(path) && request.method === 'POST') { user = null; admin = null; return sendJson(response, { ok: true }); }
     if (['assets/img/inscription.node.js', 'api/assets/img/inscription.node.js'].includes(path)) { const svg = await readFile(join(docsRoot, 'assets/img/inscription.svg')); return response.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8' }).end(svg); }
     if (path.startsWith(`api/preview/repo/repos/${site.repo}/`)) return await repoPreview(request, response, path);
     if (path === 'assets/img/inscription.node.js') { const svg = await readFile(join(docsRoot, 'assets/img/inscription.svg')); return response.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8' }).end(svg); }

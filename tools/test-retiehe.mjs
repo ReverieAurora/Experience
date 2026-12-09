@@ -8,6 +8,8 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
+const kvStores = new Map();
+class MockDatabase { constructor(name) { if (!kvStores.has(name)) kvStores.set(name, new Map()); this.map = kvStores.get(name); } get(key) { return this.map.get(key) ?? null; } set(key, value) { this.map.set(key, value); } delete(key) { this.map.delete(key); } listKeys() { return [...this.map.keys()]; } }
 const root = fileURLToPath(new URL('../', import.meta.url));
 const secret = 'retiehe-local-test-secret-0123456789';
 const env = { ...process.env, SESSION_SECRET: secret, PUBLIC_URL: 'https://robotics.example.org', OAUTH_CLIENT_ID: 'client-test',
@@ -33,7 +35,7 @@ async function files(dir) {
 async function signingFns() {
   const source = await readFile(join(out, 'auth/me.node.js'), 'utf8');
   const code = `${source.slice(source.indexOf('const B64URL'), source.indexOf('// Runtime helpers'))}\nglobalThis.signToken=seal;globalThis.verifyToken=unseal;`;
-  const context = { require, Uint8Array, DataView, TextEncoder, TextDecoder, btoa, atob, Date, JSON, Math };
+  const context = { require, Buffer, Uint8Array, DataView, TextEncoder, TextDecoder, btoa, atob, Date, JSON, Math };
   vm.createContext(context);
   vm.runInContext(code, context);
   return context;
@@ -41,7 +43,7 @@ async function signingFns() {
 test('build emits syntax-valid standalone endpoints, vendors Vditor and removes public article files', async () => {
   const all = await files(out);
   const endpoints = all.filter(p => p.endsWith('.node.js'));
-  assert.equal(endpoints.length, 10);
+  assert.equal(endpoints.length, 15);
   for (const endpoint of endpoints) {
     const check = spawnSync(process.execPath, ['--check', endpoint], { encoding: 'utf8' });
     assert.equal(check.status, 0, `${endpoint}: ${check.stderr}`);
@@ -50,6 +52,7 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
   await assert.rejects(stat(join(out, 'data/index.json')));
   await stat(join(out, 'editor/vendor/vditor/dist/index.min.js'));
   await stat(join(out, 'editor/vendor/vditor/dist/js/i18n/zh_CN.js'));
+  await stat(join(out, 'account/password.html'));
   const bundle = await readFile(join(out, 'content.node.js'), 'utf8');
   assert.match(bundle, /oauth-test-secret/);
   assert.doesNotMatch(bundle, /sourceMappingURL/); // standalone bundle, no imported site tree
@@ -87,6 +90,7 @@ test('callback grants member/admin only to the right allowlist and redirects saf
   assert.equal(member.response.statusCode, 200);
   assert.equal(member.response.headers['Set-Cookie'].length, 3); // state clear + member + admin clear
   assert.match(member.response.body, /experience\.html/);
+  assert.match(member.response.body, /sessionStorage.removeItem\('rfn.auth'\)/);
   const outsider = await callback('member', 'random-account');
   assert.equal(outsider.response.statusCode, 403);
   assert.match(outsider.response.body, /不在队员名单/);
@@ -119,24 +123,138 @@ test('member endpoints deny anonymous content, serve index and enforce exact con
   assert.ok(Object.keys(content).length > 0);
 });
 
+test('KV password accounts: create, login, signed session, status revocation and admin-only access', async () => {
+  kvStores.clear();
+  const sign = await signingFns();
+  const adminCookie = await sign.signToken({ gh: 'AdminOne', n: 'Admin', aud: '__Host-fn_admin', e: Date.now() + 60_000 }, secret);
+  const adminCookies = { '__Host-fn_admin': adminCookie };
+  const adminRoute = await readFile(join(out, 'api/admin/users.node.js'), 'utf8');
+  const created = createResponse();
+  await runRoute(adminRoute, { method: 'POST', body: { username: 'Member.One', name: '队员一', note: '机械组', password: 'Strong-Password-01' }, query: {}, cookies: adminCookies, headers: { origin: env.PUBLIC_URL } }, created);
+  assert.equal(created.statusCode, 201);
+  const createdData = JSON.parse(created.body);
+  assert.equal(createdData.user.username, 'member.one');
+  assert.equal('passwordHash' in createdData.user, false);
+
+  const list = createResponse();
+  await runRoute(adminRoute, { method: 'GET', body: {}, query: {}, cookies: adminCookies, headers: {} }, list);
+  assert.equal(JSON.parse(list.body).users.length, 1);
+
+  const loginRoute = await readFile(join(out, 'auth/login.node.js'), 'utf8');
+  const failed = createResponse();
+  await runRoute(loginRoute, { method: 'POST', body: { username: 'member.one', password: 'wrong-password' }, query: {}, cookies: {}, ip: '127.0.0.1', headers: { origin: env.PUBLIC_URL } }, failed);
+  assert.equal(failed.statusCode, 401);
+  const login = createResponse();
+  await runRoute(loginRoute, { method: 'POST', body: { username: 'MEMBER.ONE', password: 'Strong-Password-01', next: '/experience.html' }, query: {}, cookies: {}, ip: '127.0.0.1', headers: { origin: env.PUBLIC_URL } }, login);
+  assert.equal(login.statusCode, 200);
+  assert.equal(JSON.parse(login.body).next, '/account/password.html?next=%2Fexperience.html');
+  const sessionLine = login.headers['Set-Cookie'][0];
+  assert.match(sessionLine, /HttpOnly/);
+  const token = decodeURIComponent(sessionLine.slice(sessionLine.indexOf('=') + 1, sessionLine.indexOf(';')));
+  const memberCookies = { '__Host-fn_session': token };
+  const meRoute = await readFile(join(out, 'auth/me.node.js'), 'utf8');
+  const me = createResponse();
+  await runRoute(meRoute, { method: 'GET', body: {}, query: {}, cookies: memberCookies, headers: {} }, me);
+  assert.equal(JSON.parse(me.body).user.username, 'member.one');
+  assert.equal(JSON.parse(me.body).user.method, 'password');
+  assert.equal(JSON.parse(me.body).user.mustChangePassword, true);
+  assert.equal(JSON.parse(me.body).admin, null);
+  const lockedIndex = createResponse();
+  await runRoute(await readFile(join(out, 'data/index.node.js'), 'utf8'), { method: 'GET', body: {}, query: {}, cookies: memberCookies, headers: {} }, lockedIndex);
+  assert.equal(lockedIndex.statusCode, 428);
+  const lockedContent = createResponse();
+  await runRoute(await readFile(join(out, 'content.node.js'), 'utf8'), { method: 'GET', body: {}, query: { path: 'content/experience/motor/E-01.json' }, cookies: memberCookies, headers: {} }, lockedContent);
+  assert.equal(lockedContent.statusCode, 428);
+
+  const manageRoute = await readFile(join(out, 'api/admin/users/manage.node.js'), 'utf8');
+  const denied = createResponse();
+  await runRoute(manageRoute, { method: 'PATCH', body: { disabled: true }, query: { u: 'member.one' }, cookies: memberCookies, headers: { origin: env.PUBLIC_URL } }, denied);
+  assert.equal(denied.statusCode, 401);
+  const disabled = createResponse();
+  await runRoute(manageRoute, { method: 'PATCH', body: { disabled: true }, query: { u: 'member.one' }, cookies: adminCookies, headers: { origin: env.PUBLIC_URL } }, disabled);
+  assert.equal(JSON.parse(disabled.body).user.disabled, true);
+  const revoked = createResponse();
+  await runRoute(meRoute, { method: 'GET', body: {}, query: {}, cookies: memberCookies, headers: {} }, revoked);
+  assert.equal(JSON.parse(revoked.body).user, null);
+
+  const enabled = createResponse();
+  await runRoute(manageRoute, { method: 'PATCH', body: { disabled: false }, query: { u: 'member.one' }, cookies: adminCookies, headers: { origin: env.PUBLIC_URL } }, enabled);
+  const relogin = createResponse();
+  await runRoute(loginRoute, { method: 'POST', body: { username: 'member.one', password: 'Strong-Password-01', next: '/experience.html' }, query: {}, cookies: {}, ip: '127.0.0.1', headers: { origin: env.PUBLIC_URL } }, relogin);
+  assert.equal(JSON.parse(relogin.body).mustChangePassword, true);
+  const oldTokenLine = relogin.headers['Set-Cookie'][0];
+  const oldToken = decodeURIComponent(oldTokenLine.slice(oldTokenLine.indexOf('=') + 1, oldTokenLine.indexOf(';')));
+  const changeRoute = await readFile(join(out, 'auth/password.node.js'), 'utf8');
+  const changed = createResponse();
+  await runRoute(changeRoute, { method: 'POST', body: { oldPassword: 'Strong-Password-01', newPassword: 'New-Strong-Password-02', next: '/experience.html' }, query: {}, cookies: { '__Host-fn_session': oldToken }, headers: { origin: env.PUBLIC_URL } }, changed);
+  assert.equal(changed.statusCode, 200);
+  const afterChange = createResponse();
+  const newTokenLine = changed.headers['Set-Cookie'][0];
+  const newToken = decodeURIComponent(newTokenLine.slice(newTokenLine.indexOf('=') + 1, newTokenLine.indexOf(';')));
+  await runRoute(meRoute, { method: 'GET', body: {}, query: {}, cookies: { '__Host-fn_session': newToken }, headers: {} }, afterChange);
+  assert.equal(JSON.parse(afterChange.body).user.mustChangePassword, false);
+  const oldSession = createResponse();
+  await runRoute(meRoute, { method: 'GET', body: {}, query: {}, cookies: { '__Host-fn_session': oldToken }, headers: {} }, oldSession);
+  assert.equal(JSON.parse(oldSession.body).user, null);
+});
+
+test('CSV import generates one-time credentials and persists only password hashes', async () => {
+  kvStores.clear();
+  const sign = await signingFns();
+  const adminToken = await sign.signToken({ gh: 'AdminOne', n: 'Admin', aud: '__Host-fn_admin', e: Date.now() + 60_000 }, secret);
+  const route = await readFile(join(out, 'api/admin/users/import.node.js'), 'utf8');
+  const response = createResponse();
+  await runRoute(route, { method: 'POST', body: { csv: 'username,name,note,password\r\nnew.member,新队员,电控组,\r\n' }, query: {}, cookies: { '__Host-fn_admin': adminToken }, headers: { origin: env.PUBLIC_URL } }, response);
+  assert.equal(response.statusCode, 200);
+  const result = JSON.parse(response.body);
+  assert.equal(result.users.length, 1);
+  assert.equal(result.credentials.length, 1);
+  assert.match(result.credentials[0].password, /^[a-z2-9]{5}-[a-z2-9]{5}-[a-z2-9]{5}$/);
+  const stored = [...kvStores.get('accounts').values()].join('\n');
+  assert.match(stored, /scrypt\$32768\$/);
+  assert.doesNotMatch(stored, new RegExp(result.credentials[0].password));
+  const duplicate = createResponse();
+  await runRoute(route, { method: 'POST', body: { csv: 'username,name,note,password\nnew.member,Duplicate,,\n' }, query: {}, cookies: { '__Host-fn_admin': adminToken }, headers: { origin: env.PUBLIC_URL } }, duplicate);
+  assert.equal(duplicate.statusCode, 409);
+  assert.equal(kvStores.get('accounts').size, 1);
+});
+
+test('protected page auth cache ignores negative results and OAuth callback clears old auth cache', async () => {
+  const home = await readFile(join(root, 'docs/index.html'), 'utf8');
+  const login = await readFile(join(root, 'docs/login.html'), 'utf8');
+  const callback = await readFile(join(out, 'oauth/member/callback.node.js'), 'utf8');
+  assert.match(home, /_ac\.d\.user&&Date\.now\(\)-_ac\.t<_AT/);
+  assert.match(home, /else sessionStorage\.removeItem\(_AK\)/);
+  assert.match(login, /sessionStorage\.removeItem\('rfn\.auth'\)/);
+  assert.match(callback, /sessionStorage\.removeItem\('rfn\.auth'\)/);
+  assert.match(login, /auth\/login\.node\.js/);
+  assert.equal((login.match(/id="login-error"/g) || []).length, 1);
+  assert.match(home, /mustChangePassword/);
+});
+
 function createResponse() {
-  return { statusCode: 200, headers: {}, body: '', location: '',
+  let finish;
+  const response = { statusCode: 200, headers: {}, body: '', location: '', done: new Promise(resolve => { finish = resolve; }),
     setHeader(key, value) { this.headers[key] = value; },
     status(code) { this.statusCode = code; },
-    json(data) { this.body = JSON.stringify(data); throw Object.assign(new Error('Response ended'), { name: 'RuntimeExit' }); },
-    redirect(url) { this.location = url; throw Object.assign(new Error('Response ended'), { name: 'RuntimeExit' }); },
+    json(data) { this.body = JSON.stringify(data); finish(); throw Object.assign(new Error('Response ended'), { name: 'RuntimeExit' }); },
+    redirect(url) { this.location = url; finish(); throw Object.assign(new Error('Response ended'), { name: 'RuntimeExit' }); },
+    finish(text) { this.body = String(text); finish(); throw Object.assign(new Error('Response ended'), { name: 'RuntimeExit' }); },
   };
+  return response;
 }
 async function runRoute(source, req, res, overrides = {}) {
   const config = { sessionSecret: secret, publicUrl: env.PUBLIC_URL,
     github: { clientId: env.OAUTH_CLIENT_ID, clientSecret: env.OAUTH_CLIENT_SECRET, admins: ['adminone'], members: ['adminone', 'teamtwo'] },
     sessionDays: 30, adminHours: 12, ...(overrides.config || {}) };
   config.github = { clientId: env.OAUTH_CLIENT_ID, clientSecret: env.OAUTH_CLIENT_SECRET, admins: ['adminone'], members: ['adminone', 'teamtwo'], ...overrides.config?.github };
-  const context = { req, res, config, document: { write(text) { res.body = String(text); throw Object.assign(new Error('Response ended'), { name: 'RuntimeExit' }); } },
-    URLSearchParams, URL, Date, JSON, Math, Uint8Array, DataView, TextEncoder, TextDecoder, btoa, atob, require,
+  const context = { req, res, config, document: { write(text) { return res.finish(text); } },
+    URLSearchParams, URL, Date, JSON, Math, Uint8Array, DataView, TextEncoder, TextDecoder, btoa, atob, require, Buffer, Database: MockDatabase,
     fetch: overrides.fetch || (async () => { throw new Error('Unexpected external fetch in local test'); }) };
   vm.createContext(context);
   try { vm.runInContext(source, context, { timeout: 5000 }); } catch (e) { if (e.name !== 'RuntimeExit') throw e; }
-  await new Promise(resolve => setTimeout(resolve, 0));
+  let timer;
+  await Promise.race([res.done, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Mock cloud function timed out')), 10000); })]);
+  clearTimeout(timer);
   return context;
 }

@@ -72,3 +72,23 @@
 @media (max-width: 700px) {
   .console-grid-3 { grid-template-columns: 1fr; }
 }
+
+
+/* Password accounts: keep import and creation in the existing console visual system. */
+.account-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.account-tools .field { display: grid; gap: 7px; margin: 12px 0; color: var(--muted); font-size: 13px; }
+.account-tools .input { width: 100%; min-width: 0; }
+.account-tools textarea.input { height: auto; min-height: 116px; resize: vertical; font: 13px/1.6 var(--mono); }
+.account-template { display: inline-block; margin: 12px 0 0 12px; color: var(--muted); font-size: 13px; }
+.account-panel { margin: 14px 0; }
+.account-panel .panel-desc { margin-top: 14px; }
+.account-state { color: #2d7a2d; font-size: 13px; }
+.account-state[data-disabled="true"] { color: #c24a3a; }
+.account-footnote { max-width: 75ch; }
+.secret-dialog { max-height: min(82vh, 760px); overflow: auto; }
+.secret-box { max-height: 55vh; overflow: auto; }
+.secret-box code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.65 var(--mono); letter-spacing: 0; user-select: text; }
+.secret-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.secret-actions form { margin: 0 0 0 auto; }
+@media (max-width: 900px) { .account-tools { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .account-tools .console-form { grid-template-columns: 1fr; } .row-actions { justify-content: flex-start; } }

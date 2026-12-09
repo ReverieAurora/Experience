@@ -19,38 +19,51 @@ function hostCookie(name, value, age) {
   return `${name}=${encodeURIComponent(value)}; Max-Age=${Math.floor(age / 1000)}; Path=/; Secure; HttpOnly; SameSite=Lax`;
 }
 function cookie(name) { return req.cookies?.[name] || ''; }
-function reply(type, status, cookies) {
+function reply(type, status, cookies, extra = {}) {
   res.status(status);
   res.setHeader('Content-Type', `${type}; charset=utf-8`);
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (cookies?.length) res.setHeader('Set-Cookie', cookies);
+  for (const [key, value] of Object.entries(extra)) res.setHeader(key, value);
 }
-function json(data, status = 200, cookies) {
-  reply('application/json', status, cookies);
+function json(data, status = 200, cookies, extra) {
+  reply('application/json', status, cookies, extra);
   return res.json(data);
 }
 function html(body, status = 200, cookies) {
   reply('text/html', status, cookies);
   return document.write(body);
 }
-function serve(main) {
-  return main().catch(error => {
-    if (!isRuntimeExit(error)) return json({ error: '请求失败，请稍后重试。' }, 500);
-  });
+async function serve(main) {
+  try { await main(); }
+  catch (error) {
+    if (isRuntimeExit(error)) return;
+    try { json({ error: error.status ? String(error.message) : '请求失败，请稍后重试。' }, error.status || 500); }
+    catch (exit) { if (!isRuntimeExit(exit)) throw exit; }
+  }
 }
 async function session(name, allowed) {
   const s = await unseal(cookie(name), config.sessionSecret);
   return s?.aud === name && allowed.includes(String(s.gh).toLowerCase()) ? s : null;
 }
-function readMemberSession() { return session(MEMBER, config.github.members); }
+async function readMemberSession() {
+  const payload = await unseal(cookie(MEMBER), config.sessionSecret);
+  if (payload?.aud !== MEMBER) return null;
+  if (payload.typ === 'account') {
+    const account = await getAccount(payload.u);
+    if (!account || account.disabled || account.version !== payload.v) return null;
+    return { username: account.username, name: account.name || account.username, account: true, mustChangePassword: Boolean(account.mustChangePassword) };
+  }
+  return payload?.gh && config.github.members.includes(String(payload.gh).toLowerCase()) ? payload : null;
+}
 function readAdminSession() { return session(ADMIN, config.github.admins); }
 async function identity() {
   const [member, administrator] = await Promise.all([readMemberSession(), readAdminSession()]);
   const user = member || administrator;
   return {
-    user: user ? { username: user.gh, name: user.n } : null,
-    admin: administrator ? { login: administrator.gh, name: administrator.n } : null,
+    user: user ? { username: user.username || user.gh, name: user.name || user.n || user.username || user.gh, ...(user.account ? { method: 'password', mustChangePassword: user.mustChangePassword } : {}) } : null,
+    admin: administrator ? { login: administrator.gh, name: administrator.n || administrator.gh } : null,
   };
 }
 const stateCookie = flow => `__Host-fn_oauth_${flow}`;
@@ -98,3 +111,27 @@ function editorPopup(payload, status = 200, cookies) {
   const message = JSON.stringify(payload).replace(/</g, '\\u003c');
   return html(`<!doctype html><meta charset="utf-8"><title>编辑器授权</title><p>${safeHtml(payload.error || '授权完成，可以关闭窗口。')}</p><script>if(window.opener){window.opener.postMessage(${message},${origin});window.close();}</script>`, status, cookies);
 }
+
+const rateDb = () => { globalThis.__rfnRateDb ||= new Database('login-rate'); return globalThis.__rfnRateDb; };
+function dbKey(prefix, value) { return prefix + '_' + [...String(value)].map(c => c.codePointAt(0).toString(16).padStart(4, '0')).join(''); }
+function limitKey(scope, value) { return dbKey(scope, String(value).toLowerCase()); }
+async function limitWait(key, max) {
+  const raw = await rateDb().get(key);
+  if (!raw) return 0;
+  let bucket;
+  try { bucket = JSON.parse(raw); } catch { rateDb().delete(key); return 0; }
+  if (bucket.reset <= Date.now()) { rateDb().delete(key); return 0; }
+  return bucket.count >= max ? Math.ceil((bucket.reset - Date.now()) / 1000) : 0;
+}
+async function recordFailure(key) {
+  const db = rateDb(), now = Date.now();
+  const raw = await db.get(key);
+  let bucket;
+  try { bucket = raw ? JSON.parse(raw) : null; } catch { bucket = null; }
+  if (!bucket || bucket.reset <= now) bucket = { count: 0, reset: now + 15 * 60_000 };
+  bucket.count++;
+  db.set(key, JSON.stringify(bucket));
+}
+function clearFailure(key) { rateDb().delete(key); }
+
+function passwordPageUrl(next) { return '/account/password.html?next=' + encodeURIComponent(safeNext(next, '/')); }

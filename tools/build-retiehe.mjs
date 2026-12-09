@@ -45,6 +45,11 @@ const outputs = {
   'site.node.js': 'site',
   'auth/me.node.js': 'auth-me',
   'auth/logout.node.js': 'auth-logout',
+  'auth/login.node.js': 'auth-login',
+  'auth/password.node.js': 'auth-password',
+  'api/admin/users.node.js': 'api/admin/users.node',
+  'api/admin/users/import.node.js': 'api/admin/users/import.node',
+  'api/admin/users/manage.node.js': 'api/admin/users/manage.node',
   'oauth/member/start.node.js': 'oauth-member-start',
   'oauth/admin/start.node.js': 'oauth-admin-start',
   'oauth/editor/start.node.js': 'oauth-editor-start',
@@ -55,8 +60,9 @@ const outputs = {
 const read = (path) => readFile(resolve(root, path), 'utf8');
 const site = JSON.parse(await read('docs/site.json'));
 site.branch = env.RTH_CONTENT_BRANCH || 'feature/retiehe-compatible';
-const [{ index, warnings }, crypto, runtime, inscription] = await Promise.all([
-  buildIndex(), read('tools/retiehe/crypto.js'), read('tools/retiehe/runtime.js'), read('docs/assets/img/inscription.svg'),
+const [{ index, warnings }, crypto, accounts, accountsImport, runtime, inscription] = await Promise.all([
+  buildIndex(), read('tools/retiehe/crypto.js'), read('tools/retiehe/accounts.js'), read('tools/retiehe/accounts-import.js'),
+  read('tools/retiehe/runtime.js'), read('docs/assets/img/inscription.svg'),
 ]);
 for (const warning of warnings) console.warn(warning);
 const content = Object.create(null);
@@ -69,11 +75,11 @@ const setups = {
   'data-index': `const INDEX = ${JSON.stringify(index)};`,
 };
 const source = await Promise.all(Object.entries(outputs).map(async ([target, handler]) => [target,
-  `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
+  `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n${accounts}\n${handler === 'api/admin/users/import.node' ? accountsImport : ''}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
 ]));
 // Refuse to overwrite an output directory (including the source tree) or reuse stale assets.
 await mkdir(out, { mode: 0o700 });
-const excluded = new Set(['content', 'data', '_lib', 'oauth', 'auth', 'site.node.js', 'content.node.js', 'assets/img/inscription.svg', 'assets/img/inscription.node.js']);
+const excluded = new Set(['content', 'data', '_lib', 'oauth', 'auth', 'site.node.js', 'content.node.js', 'api', 'assets/img/inscription.svg', 'assets/img/inscription.node.js']);
 await cp(docsRoot, out, { recursive: true, filter(src) {
   return !excluded.has(relative(docsRoot, src).split(sep).join('/'));
 } });
