@@ -1,0 +1,66 @@
+// Run after deploy against the configured Retiehe site. The disposable account
+// can only read content and is removed after the test, even on a failed assertion.
+import assert from 'node:assert/strict';
+import { createHmac, randomBytes } from 'node:crypto';
+
+const origin = new URL(process.env.SITE_ORIGIN).origin;
+const admin = process.env.ADMIN_GITHUB_USERS.toLowerCase().split(/[\s,]+/).find(Boolean);
+const sessionSecret = process.env.SESSION_SECRET;
+assert.ok(admin && sessionSecret, 'Deployment verification requires the existing GitHub admin configuration.');
+const body = Buffer.from(JSON.stringify({ gh: admin, aud: '__Host-fn_admin', e: Date.now() + 120_000 })).toString('base64url');
+const signature = createHmac('sha256', sessionSecret).update(body).digest('base64url');
+const adminCookie = `__Host-fn_admin=${body}.${signature}`;
+const username = `deploy-check-${randomBytes(6).toString('hex')}`;
+const manage = `/api/admin/users/manage.node.js?u=${username}`;
+
+async function request(path, status, { method = 'GET', cookie, data } = {}) {
+  const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' };
+  if (cookie) headers.Cookie = cookie;
+  if (method !== 'GET') headers.Origin = origin;
+  if (data) headers['Content-Type'] = 'application/json';
+  const response = await fetch(new URL(path, origin), {
+    method, headers, body: data && JSON.stringify(data), redirect: 'manual', signal: AbortSignal.timeout(15000),
+  });
+  assert.ok([status].flat().includes(response.status), `${method} ${path.split('?')[0]} returned HTTP ${response.status}`);
+  return response;
+}
+
+function memberCookie(response) {
+  const cookie = response.headers.getSetCookie().find(line => line.startsWith('__Host-fn_session='));
+  assert.ok(cookie && /;\s*Secure\b/i.test(cookie) && /;\s*HttpOnly\b/i.test(cookie), 'Missing secure member session cookie');
+  return cookie.split(';')[0];
+}
+
+let cleanup = false;
+try {
+  cleanup = true;
+  const response = await request('/api/admin/users/import.node.js', [200, 409], {
+    method: 'POST', cookie: adminCookie, data: { csv: `username,name,note,password\n${username},Deployment check,,` },
+  });
+  if (response.status === 409) cleanup = false;
+  assert.equal(response.status, 200, 'Could not create a disposable account');
+  const imported = await response.json();
+  assert.equal(imported.users[0]?.username, username);
+  const password = imported.credentials[0]?.password;
+  assert.ok(password, 'Missing generated password');
+
+  const signedIn = await request('/auth/login.node.js', 200, { method: 'POST', data: { username, password, next: '/experience.html' } });
+  const firstSession = memberCookie(signedIn);
+  assert.equal((await signedIn.json()).next, '/account/password.html?next=%2Fexperience.html');
+  await request('/data/index.node.js', 428, { cookie: firstSession });
+  const changed = await request('/auth/password.node.js', 200, {
+    method: 'POST', cookie: firstSession,
+    data: { oldPassword: password, newPassword: randomBytes(18).toString('base64url') },
+  });
+  const newSession = memberCookie(changed);
+  await request('/data/index.node.js', 401, { cookie: firstSession });
+  const identity = await (await request('/auth/me.node.js', 200, { cookie: newSession })).json();
+  assert.equal(identity.user?.username, username);
+  assert.equal(identity.admin, null);
+  await request('/data/index.node.js', 200, { cookie: newSession });
+  await request(manage, 200, { method: 'PATCH', cookie: adminCookie, data: { disabled: true } });
+  await request('/data/index.node.js', 401, { cookie: newSession });
+  console.log('Deployed KV account import, password sign-in, first password change, and session revocation passed.');
+} finally {
+  if (cleanup) await request(manage, [200, 404], { method: 'DELETE', cookie: adminCookie });
+}

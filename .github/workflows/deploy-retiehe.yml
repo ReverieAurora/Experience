@@ -67,3 +67,9 @@ jobs:
           grep -qiE '^set-cookie: __Host-fn_oauth_member=.*;[[:space:]]*Secure([;[:space:]]|$)' "$headers"
           status="$(curl -sS -A "$browser" --max-time 15 -o /dev/null -w '%{http_code}' -H "Origin: $site" -H 'Content-Type: application/json' --data "{\"username\":\"check-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}\",\"password\":\"invalid-deploy-check\"}" "$site/auth/login.node.js")"
           test "$status" = 401 || { echo "Password login check returned HTTP $status"; exit 1; }
+      - name: Verify a disposable KV member account
+        env:
+          SITE_ORIGIN: ${{ vars.RTH_PUBLIC_URL || vars.PUBLIC_URL || vars.SITE_URL }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          ADMIN_GITHUB_USERS: ${{ vars.ADMIN_GITHUB_USERS }}
+        run: node tools/check-retiehe-deploy.mjs
