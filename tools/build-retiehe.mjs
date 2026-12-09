@@ -60,9 +60,9 @@ const outputs = {
 const read = (path) => readFile(resolve(root, path), 'utf8');
 const site = JSON.parse(await read('docs/site.json'));
 site.branch = env.RTH_CONTENT_BRANCH || 'feature/retiehe-compatible';
-const [{ index, warnings }, crypto, accounts, accountsImport, runtime, inscription] = await Promise.all([
+const [{ index, warnings }, crypto, accounts, accountsImport, kdf, runtime, inscription] = await Promise.all([
   buildIndex(), read('tools/retiehe/crypto.js'), read('tools/retiehe/accounts.js'), read('tools/retiehe/accounts-import.js'),
-  read('tools/retiehe/runtime.js'), read('docs/assets/img/inscription.svg'),
+  read('tools/retiehe/vendor/scrypt.js'), read('tools/retiehe/runtime.js'), read('docs/assets/img/inscription.svg'),
 ]);
 for (const warning of warnings) console.warn(warning);
 const content = Object.create(null);
@@ -74,9 +74,11 @@ const setups = {
   'content': `const CONTENT = ${JSON.stringify(content)};`,
   'data-index': `const INDEX = ${JSON.stringify(index)};`,
 };
+const passwordHandlers = new Set(['auth-login', 'auth-password', 'api/admin/users.node', 'api/admin/users/import.node', 'api/admin/users/manage.node']);
 const source = await Promise.all(Object.entries(outputs).map(async ([target, handler]) => [target,
-  `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n${accounts}\n${handler === 'api/admin/users/import.node' ? accountsImport : ''}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
+  `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n${passwordHandlers.has(handler) ? kdf : ''}\n${accounts}\n${handler === 'api/admin/users/import.node' ? accountsImport : ''}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
 ]));
+source.push(['licenses/noble-hashes.txt', await read('tools/retiehe/vendor/noble-hashes.LICENSE')]);
 // Refuse to overwrite an output directory (including the source tree) or reuse stale assets.
 await mkdir(out, { mode: 0o700 });
 const excluded = new Set(['content', 'data', '_lib', 'oauth', 'auth', 'site.node.js', 'content.node.js', 'api', 'assets/img/inscription.svg', 'assets/img/inscription.node.js']);

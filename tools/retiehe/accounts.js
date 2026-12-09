@@ -1,7 +1,7 @@
 // KV-backed member accounts for the Retiehe cloud-function bundle.
 // One account per key; plaintext passwords are never persisted.
 const ACCOUNT_RE = /^[a-z0-9][a-z0-9_.-]{1,31}$/;
-const SCRYPT = { N: 32768, r: 8, p: 1, maxmem: 96 * 1024 * 1024 };
+const SCRYPT = { N: 32768, r: 8, p: 1, dkLen: 64, maxmem: 96 * 1024 * 1024 };
 let _accountDb;
 function accountDb() { _accountDb ||= new Database('accounts'); return _accountDb; }
 function normalizeUsername(value) { return String(value || '').trim().toLowerCase(); }
@@ -31,25 +31,22 @@ function checkAccountInput(username, password) {
     throw Object.assign(new Error('密码长度需为 12–128 位。'), { status: 400 });
   }
 }
-function deriveScrypt(password, salt, params = SCRYPT) {
-  return new Promise((resolve, reject) => require('crypto').scrypt(String(password).normalize('NFKC'), salt, 64, params,
-    (error, key) => error ? reject(error) : resolve(new Uint8Array(key))));
+function deriveScrypt(password, salt) {
+  return retieheKdf.scrypt(utf8Bytes(password.normalize('NFKC')), salt, SCRYPT);
 }
-function encode64(bytes) { return Buffer.from(bytes).toString('base64url'); }
-function decode64(value) { return new Uint8Array(Buffer.from(value, 'base64url')); }
 async function hashPassword(password) {
-  const salt = require('crypto').randomBytes(16);
-  const hash = await deriveScrypt(password, salt);
-  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${encode64(salt)}$${encode64(hash)}`;
+  const salt = randomBytes(16);
+  const hash = deriveScrypt(password, salt);
+  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${b64(salt)}$${b64(hash)}`;
 }
 async function verifyPassword(password, stored) {
   const parts = String(stored || '').split('$');
   const valid = parts.length === 6 && parts[0] === 'scrypt' && parts[1] === String(SCRYPT.N)
     && parts[2] === String(SCRYPT.r) && parts[3] === String(SCRYPT.p) && parts[4].length === 22 && parts[5].length === 86;
-  const actual = await deriveScrypt(password, valid ? decode64(parts[4]) : new Uint8Array(16));
-  return valid && timingSafeEqual(actual, decode64(parts[5]));
+  const actual = deriveScrypt(password, valid ? b64ToBytes(parts[4]) : new Uint8Array(16));
+  return valid && timingSafeEqual(actual, b64ToBytes(parts[5]));
 }
-function accountVersion() { return encode64(randomBytes(18)); }
+function accountVersion() { return b64(randomBytes(18)); }
 async function ensureAccountUnchanged(user) {
   const current = await getAccount(user.username);
   if (JSON.stringify(current) !== JSON.stringify(user)) {
@@ -58,7 +55,7 @@ async function ensureAccountUnchanged(user) {
 }
 function generatePassword() {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
-  const bytes = require('crypto').randomBytes(15);
+  const bytes = randomBytes(15);
   const chars = [...bytes].map(byte => alphabet[byte % alphabet.length]);
   return `${chars.slice(0, 5).join('')}-${chars.slice(5, 10).join('')}-${chars.slice(10).join('')}`;
 }

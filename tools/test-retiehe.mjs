@@ -8,6 +8,10 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
+const platformRequire = name => {
+  assert.equal(name, 'crypto');
+  return { getRandomValues: require('node:crypto').getRandomValues };
+};
 const kvStores = new Map();
 class MockDatabase { constructor(name) { if (!kvStores.has(name)) kvStores.set(name, new Map()); this.map = kvStores.get(name); } get(key) { return this.map.get(key) ?? null; } set(key, value) { this.map.set(key, value); } delete(key) { this.map.delete(key); } listKeys() { return [...this.map.keys()]; } }
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -221,6 +225,9 @@ test('CSV import generates one-time credentials and persists only password hashe
   assert.match(result.credentials[0].password, /^[a-z2-9]{5}-[a-z2-9]{5}-[a-z2-9]{5}$/);
   const stored = [...kvStores.get('accounts').values()].join('\n');
   assert.match(stored, /scrypt\$32768\$/);
+  const [, , , , salt, digest] = JSON.parse([...kvStores.get('accounts').values()][0]).passwordHash.split('$');
+  const reference = require('node:crypto').scryptSync(result.credentials[0].password, Buffer.from(salt, 'base64url'), 64, { N: 32768, r: 8, p: 1, maxmem: 96 * 1024 * 1024 });
+  assert.equal(digest, reference.toString('base64url'));
   assert.doesNotMatch(stored, new RegExp(result.credentials[0].password));
   const duplicate = createResponse();
   await runRoute(route, { method: 'POST', body: { csv: 'username,name,note,password\nnew.member,Duplicate,,\n' }, query: {}, cookies: { '__Host-fn_admin': adminToken }, headers: { origin: env.PUBLIC_URL } }, duplicate);
@@ -263,7 +270,7 @@ async function runRoute(source, req, res, overrides = {}) {
     sessionDays: 30, adminHours: 12, ...(overrides.config || {}) };
   config.github = { clientId: env.OAUTH_CLIENT_ID, clientSecret: env.OAUTH_CLIENT_SECRET, admins: ['adminone'], members: ['adminone', 'teamtwo'], ...overrides.config?.github };
   const context = { req, res, config, document: { write(text) { return res.finish(text); } },
-    URLSearchParams, URL, Date, JSON, Math, Uint8Array, DataView, TextEncoder, TextDecoder, btoa, atob, require, Buffer, Database: MockDatabase,
+    URLSearchParams, URL, Date, JSON, Math, Uint8Array, DataView, TextEncoder, TextDecoder, btoa, atob, require: platformRequire, Database: MockDatabase,
     fetch: overrides.fetch || (async () => { throw new Error('Unexpected external fetch in local test'); }) };
   vm.createContext(context);
   try { vm.runInContext(source, context, { timeout: 5000 }); } catch (e) { if (e.name !== 'RuntimeExit') throw e; }

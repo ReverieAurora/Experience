@@ -15,7 +15,7 @@
 
 上传 `feature/retiehe-compatible` 后，工作流先运行本地热铁盒函数模拟测试并生成到忽略目录 `.retiehe-dist/`，检查成功后才调用现有 CLI。输出包含密钥，已 gitignore；不可提交或对外分享。部署配置从 GitHub Actions Secrets 读取，仓库不需要 `.env` 文件。
 
-普通队员可使用 GitHub 白名单登录或管理员分配的用户名/密码登录。账号逐条保存在热铁盒 `Database("accounts")` KV 中，密码使用 Node `crypto.scrypt` 哈希；首次密码登录需改密。管理员需使用 GitHub 管理员身份进入后台，可单建、CSV 批量导入（最多 25 个）、修改资料、重置密码、停用/删除账号。自动生成的初始密码仅返回一次，不可从后台再次查看。禁用、重置密码后，会话版本重新生成，旧会话随即失效。登录限速状态在热铁盒 KV 中。
+普通队员可使用 GitHub 白名单登录或管理员分配的用户名/密码登录。账号逐条保存在热铁盒 `Database("accounts")` KV 中，密码使用构建时打包的 `@noble/hashes` scrypt 哈希；首次密码登录需改密。管理员需使用 GitHub 管理员身份进入后台，可单建、CSV 批量导入（最多 25 个）、修改资料、重置密码、停用/删除账号。自动生成的初始密码仅返回一次，不可从后台再次查看。禁用、重置密码后，会话版本重新生成，旧会话随即失效。登录限速状态在热铁盒 KV 中。
 
 写作后台继续使用本地 vendored Vditor 与 GitHub OAuth `repo` 授权，不依赖 Netlify Functions。内容读接口要求有效队员会话；文章文件只存在于云函数打包数据中。写入由 GitHub Contents API 的 SHA 乐观锁处理并发冲突。每次内容更改会触发本分支重新部署。
 
