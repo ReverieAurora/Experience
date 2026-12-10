@@ -105,7 +105,7 @@ createServer(async (request, response) => {
       const body = await readJson(request), username = user?.username || '';
       const account = previewAccounts.get(username);
       if (!account || account.passwordHash !== previewHash(body.oldPassword || '')) return sendJson(response, { error: '当前密码不正确。' }, 400);
-      if (typeof body.newPassword !== 'string' || body.newPassword.length < 12 || body.newPassword.length > 128) return sendJson(response, { error: '新密码长度需为 12–128 位。' }, 400);
+      if (typeof body.newPassword !== 'string' || body.newPassword.length < 1 || body.newPassword.length > 128) return sendJson(response, { error: '新密码最多 128 位。' }, 400);
       account.passwordHash = previewHash(body.newPassword); account.mustChangePassword = false; account.version++;
       user.mustChangePassword = false;
       return sendJson(response, { ok: true, next: String(body.next || '/') });

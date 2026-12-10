@@ -42,8 +42,8 @@ function parseAccountCsv(text) {
     if (!ACCOUNT_RE.test(item.username)) throw Object.assign(new Error(`用户名 ${item.username || '（空）'} 格式不正确。`), { status: 400 });
     if (seen.has(item.username)) throw Object.assign(new Error(`CSV 中用户名 ${item.username} 重复。`), { status: 400 });
     seen.add(item.username);
-    if (item.password && (item.password.length < 12 || item.password.length > 128)) {
-      throw Object.assign(new Error(`账号 ${item.username} 的密码需为 12–128 位。`), { status: 400 });
+    if (item.password && item.password.length > 128) {
+      throw Object.assign(new Error(`账号 ${item.username} 的密码最多 128 位。`), { status: 400 });
     }
   }
   return parsed;

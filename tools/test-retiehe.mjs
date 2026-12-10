@@ -62,6 +62,15 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
   assert.doesNotMatch(bundle, /sourceMappingURL/); // standalone bundle, no imported site tree
 });
 
+test('all pages use the complete team logo as their favicon', async () => {
+  const pages = ['index.html', 'experience.html', 'projects.html', 'resources.html', 'record.html', 'login.html', 'admin/index.html', 'editor/index.html', 'account/password.html'];
+  for (const page of pages) {
+    const html = await readFile(join(root, 'docs', page), 'utf8');
+    assert.match(html, /rel=\"icon\" href=\"[^\"]*team-logo\.svg\"/i, `${page} should use the full team logo`);
+  }
+  await stat(join(root, 'docs/assets/img/team-logo.svg'));
+});
+
 test('editor page uses root-relative paths for shared scripts and styles', async () => {
   const editor = await readFile(join(out, 'editor/index.html'), 'utf8');
   assert.match(editor, /<link rel="modulepreload" href="\/assets\/js\/shell\.js" crossorigin>/);
@@ -160,11 +169,14 @@ test('KV password accounts: create, login, signed session, status revocation and
   const adminCookies = { '__Host-fn_admin': adminCookie };
   const adminRoute = await readFile(join(out, 'api/admin/users.node.js'), 'utf8');
   const created = createResponse();
-  await runRoute(adminRoute, { method: 'POST', body: { username: 'Member.One', name: '队员一', note: '机械组', password: 'Strong-Password-01' }, query: {}, cookies: adminCookies, headers: { origin: env.PUBLIC_URL } }, created);
+  await runRoute(adminRoute, { method: 'POST', body: { username: 'Member.One', name: '队员一', note: '机械组', password: 'x' }, query: {}, cookies: adminCookies, headers: { origin: env.PUBLIC_URL } }, created);
   assert.equal(created.statusCode, 201);
   const createdData = JSON.parse(created.body);
   assert.equal(createdData.user.username, 'member.one');
   assert.equal('passwordHash' in createdData.user, false);
+  const tooLong = createResponse();
+  await runRoute(adminRoute, { method: 'POST', body: { username: 'Too.Long', password: 'x'.repeat(129) }, query: {}, cookies: adminCookies, headers: { origin: env.PUBLIC_URL } }, tooLong);
+  assert.equal(tooLong.statusCode, 400);
 
   const list = createResponse();
   await runRoute(adminRoute, { method: 'GET', body: {}, query: {}, cookies: adminCookies, headers: {} }, list);
@@ -175,7 +187,7 @@ test('KV password accounts: create, login, signed session, status revocation and
   await runRoute(loginRoute, { method: 'POST', body: { username: 'member.one', password: 'wrong-password' }, query: {}, cookies: {}, ip: '127.0.0.1', headers: { origin: env.PUBLIC_URL } }, failed);
   assert.equal(failed.statusCode, 401);
   const login = createResponse();
-  await runRoute(loginRoute, { method: 'POST', body: { username: 'MEMBER.ONE', password: 'Strong-Password-01', next: '/experience.html' }, query: {}, cookies: {}, ip: '127.0.0.1', headers: { origin: env.PUBLIC_URL } }, login);
+  await runRoute(loginRoute, { method: 'POST', body: { username: 'MEMBER.ONE', password: 'x', next: '/experience.html' }, query: {}, cookies: {}, ip: '127.0.0.1', headers: { origin: env.PUBLIC_URL } }, login);
   assert.equal(login.statusCode, 200);
   assert.equal(JSON.parse(login.body).next, '/account/password.html?next=%2Fexperience.html');
   const sessionLine = login.headers['Set-Cookie'][0];
@@ -210,13 +222,16 @@ test('KV password accounts: create, login, signed session, status revocation and
   const enabled = createResponse();
   await runRoute(manageRoute, { method: 'PATCH', body: { disabled: false }, query: { u: 'member.one' }, cookies: adminCookies, headers: { origin: env.PUBLIC_URL } }, enabled);
   const relogin = createResponse();
-  await runRoute(loginRoute, { method: 'POST', body: { username: 'member.one', password: 'Strong-Password-01', next: '/experience.html' }, query: {}, cookies: {}, ip: '127.0.0.1', headers: { origin: env.PUBLIC_URL } }, relogin);
+  await runRoute(loginRoute, { method: 'POST', body: { username: 'member.one', password: 'x', next: '/experience.html' }, query: {}, cookies: {}, ip: '127.0.0.1', headers: { origin: env.PUBLIC_URL } }, relogin);
   assert.equal(JSON.parse(relogin.body).mustChangePassword, true);
   const oldTokenLine = relogin.headers['Set-Cookie'][0];
   const oldToken = decodeURIComponent(oldTokenLine.slice(oldTokenLine.indexOf('=') + 1, oldTokenLine.indexOf(';')));
   const changeRoute = await readFile(join(out, 'auth/password.node.js'), 'utf8');
+  const tooLongChange = createResponse();
+  await runRoute(changeRoute, { method: 'POST', body: { oldPassword: 'x', newPassword: 'y'.repeat(129), next: '/experience.html' }, query: {}, cookies: { '__Host-fn_session': oldToken }, headers: { origin: env.PUBLIC_URL } }, tooLongChange);
+  assert.equal(tooLongChange.statusCode, 400);
   const changed = createResponse();
-  await runRoute(changeRoute, { method: 'POST', body: { oldPassword: 'Strong-Password-01', newPassword: 'New-Strong-Password-02', next: '/experience.html' }, query: {}, cookies: { '__Host-fn_session': oldToken }, headers: { origin: env.PUBLIC_URL } }, changed);
+  await runRoute(changeRoute, { method: 'POST', body: { oldPassword: 'x', newPassword: 'y', next: '/experience.html' }, query: {}, cookies: { '__Host-fn_session': oldToken }, headers: { origin: env.PUBLIC_URL } }, changed);
   assert.equal(changed.statusCode, 200);
   const afterChange = createResponse();
   const newTokenLine = changed.headers['Set-Cookie'][0];

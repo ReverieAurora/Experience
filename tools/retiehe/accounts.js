@@ -27,8 +27,8 @@ async function listAccounts() {
 }
 function checkAccountInput(username, password) {
   if (!ACCOUNT_RE.test(username)) throw Object.assign(new Error('用户名需为 2–32 位小写字母、数字、点、下划线或连字符，并以字母或数字开头。'), { status: 400 });
-  if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
-    throw Object.assign(new Error('密码长度需为 12–128 位。'), { status: 400 });
+  if (typeof password !== 'string' || password.length < 1 || password.length > 128) {
+    throw Object.assign(new Error('密码不能为空，且最多 128 位。'), { status: 400 });
   }
 }
 function deriveScrypt(password, salt) {

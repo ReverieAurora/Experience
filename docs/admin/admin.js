@@ -13,6 +13,7 @@ let apiOrigin = 'https://api.github.com';
 async function ghApi(path) {
   const r = await fetch(`${apiOrigin}/repos/${_repo}${path}`, {
     headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+    signal: AbortSignal.timeout(12000),
   });
   if (!r.ok) throw new Error(`GitHub API ${r.status}`);
   return r.json();
@@ -43,9 +44,12 @@ $('#sync-now').addEventListener('click', async (e) => {
 
 // ── 2. Content stats panel ────────────────────────────────────────────────────
 function loadAdminIndex() {
-  _indexPromise ||= fetch('/data/index.node.js', { credentials: 'same-origin', cache: 'no-store' }).then((response) => {
+  _indexPromise ||= fetch('/data/index.node.js', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(12000) }).then((response) => {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
+  }).catch((error) => {
+    _indexPromise = null;
+    throw error;
   });
   return _indexPromise;
 }
@@ -156,6 +160,7 @@ async function loadTaxonomy() {
 (async () => {
   try {
     const siteData = await loadSite();
+    if (siteData.__error) throw new Error(`站点信息读取失败：${siteData.__error}`);
     if (!siteData.admin) { location.href = '/oauth/admin/start.node.js?next=/admin/'; return; }
     $('#admin-who').textContent = `当前管理员：@${siteData.admin.login}`;
     _repo = siteData.repo || '';
@@ -174,5 +179,10 @@ async function loadTaxonomy() {
     ]);
   } catch (error) {
     if (error.message) $('#admin-who').textContent = `错误：${error.message}`;
+    document.querySelectorAll('[data-admin-loading]').forEach((node) => {
+      node.removeAttribute('data-admin-loading');
+      node.textContent = `读取失败：${error.message || '请求异常'}`;
+      node.classList.add('panel-load-error');
+    });
   }
 })();

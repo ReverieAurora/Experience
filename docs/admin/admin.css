@@ -91,3 +91,11 @@
 .secret-actions form { margin: 0 0 0 auto; }
 @media (max-width: 900px) { .account-tools { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .account-tools .console-form { grid-template-columns: 1fr; } .row-actions { justify-content: flex-start; } }
+
+
+/* Dashboard loading and timeout states. */
+.panel-loading { display: inline-flex; align-items: center; gap: 9px; min-height: 24px; color: var(--muted); }
+.loading-spinner { display: inline-block; width: 16px; height: 16px; flex: 0 0 16px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: admin-load-spin .8s linear infinite; }
+@keyframes admin-load-spin { to { transform: rotate(360deg); } }
+.panel-load-error { color: #c24a3a; }
+@media (prefers-reduced-motion: reduce) { .loading-spinner { animation: none; } }

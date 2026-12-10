@@ -74,7 +74,7 @@ export function loadSite() {
       return Promise.resolve(cached.d);
     }
   } catch { /* storage is optional */ }
-  sitePromise = window.__rfnSitePromise || fetch('/site.node.js', { credentials: 'same-origin', cache: 'no-store' })
+  sitePromise = window.__rfnSitePromise || fetch('/site.node.js', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(12000) })
     .then((r) => (r.ok ? r.json() : {}))
     .then((site) => {
       window.__rfnSiteData = site;
@@ -82,7 +82,7 @@ export function loadSite() {
         try { sessionStorage.setItem('rfn.site', JSON.stringify({ d: site, t: Date.now() })); } catch { /* storage is optional */ }
       }
       return site;
-    }).catch(() => ({}));
+    }).catch((error) => ({ __error: error.name === 'TimeoutError' ? '请求超时' : error.message || '网络错误' }));
   window.__rfnSitePromise = sitePromise;
   return sitePromise;
 }

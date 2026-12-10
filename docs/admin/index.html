@@ -12,7 +12,7 @@
   <meta name="robots" content="noindex">
   <title>后台管理 · 机你太美</title>
   <meta name="theme-color" content="#f3f0e9">
-  <link rel="icon" href="/assets/img/mark.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/img/team-logo.svg" type="image/svg+xml">
   <script src="/assets/js/theme-init.js"></script>
   <link rel="stylesheet" href="/assets/css/site.css">
   <script type="module" src="/assets/js/password-field.js"></script>
@@ -41,7 +41,7 @@
           <label class="field"><span>备注</span><input class="input" name="note" maxlength="200" placeholder="例如 2027 届机械组"></label>
           <div class="field">
             <label class="field-label" for="initial-password">初始密码（留空则生成）</label>
-            <div class="password-field" data-password-field><input class="input" id="initial-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="至少 12 位"></div>
+            <div class="password-field" data-password-field><input class="input" id="initial-password" name="password" type="password" maxlength="128" autocomplete="new-password" placeholder="最多 128 位"></div>
           </div>
           <p class="form-error" id="create-account-error" role="alert"></p>
           <button class="btn" type="submit">创建账号</button>
@@ -70,7 +70,7 @@
       <div class="table-wrap">
         <table class="users">
           <thead><tr><th>用户名</th><th>名称 / 备注</th><th>状态</th><th>最近登录</th><th>操作</th></tr></thead>
-          <tbody id="accounts-list"><tr><td colspan="5" class="empty">读取中…</td></tr></tbody>
+          <tbody id="accounts-list"><tr><td colspan="5" class="empty"><span class="panel-loading" data-admin-loading role="status"><span class="loading-spinner" aria-hidden="true"></span>读取账号…</span></td></tr></tbody>
         </table>
       </div>
       <p class="panel-desc account-footnote">此处仅管理账号密码登录。GitHub 管理员权限仍由仓库的管理员名单控制；停用或重置密码会使对应账号的现有会话失效。</p>
@@ -79,7 +79,7 @@
     <section class="console-grid console-grid-single">
       <div class="panel" id="status-panel">
         <h2>内容同步</h2>
-        <dl class="status-list" id="status"><div><dt>状态</dt><dd>读取中…</dd></div></dl>
+        <dl class="status-list" id="status"><div><dt>状态</dt><dd><span class="panel-loading" data-admin-loading role="status"><span class="loading-spinner" aria-hidden="true"></span>读取中…</span></dd></div></dl>
         <button class="btn btn-quiet btn-sm" type="button" id="sync-now">刷新状态</button>
       </div>
     </section>
@@ -87,15 +87,15 @@
     <section class="console-grid console-grid-3">
       <div class="panel" id="stats-panel">
         <h2>内容统计</h2>
-        <p class="panel-desc">读取中…</p>
+        <p class="panel-desc"><span class="panel-loading" data-admin-loading role="status"><span class="loading-spinner" aria-hidden="true"></span>读取中…</span></p>
       </div>
       <div class="panel" id="commits-panel">
         <h2>最近改动</h2>
-        <p class="panel-desc">读取中…</p>
+        <p class="panel-desc"><span class="panel-loading" data-admin-loading role="status"><span class="loading-spinner" aria-hidden="true"></span>读取中…</span></p>
       </div>
       <div class="panel" id="deploy-panel">
         <h2>GitHub Actions 构建</h2>
-        <p class="panel-desc">读取中…</p>
+        <p class="panel-desc"><span class="panel-loading" data-admin-loading role="status"><span class="loading-spinner" aria-hidden="true"></span>读取中…</span></p>
       </div>
     </section>
 
@@ -105,7 +105,7 @@
         <a class="btn btn-quiet btn-sm" href="/editor/" target="_blank" rel="noopener" id="taxonomy-edit">在编辑器中修改 ↗</a>
       </div>
       <p class="panel-desc">分类决定经验按什么结构归档。在编辑器后台「站点设置 → 分类与参数」里增删；改完保存后会自动重新构建索引，约一分钟后生效。</p>
-      <div id="taxonomy-list" class="taxonomy-list">读取中…</div>
+      <div id="taxonomy-list" class="taxonomy-list"><span class="panel-loading" data-admin-loading role="status"><span class="loading-spinner" aria-hidden="true"></span>读取分类…</span></div>
     </section>
   </main>
   <dialog class="secret-dialog" id="account-secret-dialog" aria-labelledby="secret-title">
@@ -114,6 +114,19 @@
     <div class="secret-box"><code id="secret-value"></code></div>
     <div class="secret-actions"><button class="btn btn-quiet btn-sm" type="button" id="secret-download" hidden>下载密码 CSV</button><button class="btn btn-sm" type="button" id="secret-copy">复制</button><form method="dialog"><button class="btn btn-quiet btn-sm">完成</button></form></div>
   </dialog>
+  <script>
+    window.setTimeout(function () {
+      var pending = document.querySelectorAll('[data-admin-loading]');
+      if (!pending.length) return;
+      pending.forEach(function (node) {
+        node.removeAttribute('data-admin-loading');
+        node.textContent = '加载超时，请检查网络后刷新重试。';
+        node.classList.add('panel-load-error');
+      });
+      var who = document.getElementById('admin-who');
+      if (who && who.textContent.includes('读取中')) who.textContent = '管理员信息读取超时，请刷新重试。';
+    }, 15000);
+  </script>
   <footer class="site-footer"></footer>
 </body>
 </html>
