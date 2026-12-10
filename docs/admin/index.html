@@ -49,11 +49,18 @@
         if (!pending.length) return;
         fail(started
           ? '数据接口仍未返回，请检查热铁盒函数响应和浏览器网络面板。'
-          : '后台脚本未启动，请检查 /admin/admin.js 及其依赖是否可访问。');
+          : '后台脚本未启动，请检查 /admin/admin-bundle.node.js 是否可访问。');
       }, 15000);
     })();
+    (function () {
+      var script = document.createElement('script');
+      script.src = new URL('/admin/admin-bundle.node.js?rev=e05890e', location.origin).href;
+      script.onerror = function () {
+        window.__rfnAdminBoot.fail('后台脚本请求失败：' + script.src);
+      };
+      document.head.appendChild(script);
+    })();
   </script>
-  <script src="/admin/admin-bundle.node.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到正文</a>

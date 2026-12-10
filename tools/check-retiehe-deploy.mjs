@@ -58,14 +58,11 @@ assert.equal(editorSite.admin?.login, admin, 'Writing desk site response does no
 assert.ok(editorSite.repo, 'Writing desk site response is missing the content repository');
 const adminPage = new URL('/admin/', origin);
 const adminMarkup = await (await request(adminPage.pathname, 200, { cookie: adminCookie })).text();
-for (const [file, contentType, marker] of [
-  ['admin-bundle.node.js', /(?:java|ecma)script/i, '__rfnAdminBoot'],
-  ['admin.css', /text\/css/i, '.console-grid'],
+assert.ok(adminMarkup.includes('/admin/admin-bundle.node.js'), 'Admin page is missing the source-origin bundle loader');
+for (const [file, contentType, marker, src] of [
+  ['admin.css', /text\/css/i, '.console-grid', new URL('/admin/admin.css', origin)],
+  ['admin-bundle.node.js', /(?:java|ecma)script/i, '__rfnAdminBoot', new URL(`/admin/admin-bundle.node.js?check=${Date.now()}`, origin)],
 ]) {
-  const references = [...adminMarkup.matchAll(/(?:src|href)=\"([^\"]+)\"|import\(['\"]([^'\"]+)['\"]\)/g)]
-    .map(match => match[1] || match[2]);
-  const src = references.map(value => new URL(value, adminPage)).find(url => url.pathname.endsWith('/' + file));
-  assert.ok(src, `Missing ${file} in deployed admin page`);
   const response = await fetch(src, {
     headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' },
     signal: AbortSignal.timeout(15000),

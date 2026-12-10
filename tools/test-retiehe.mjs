@@ -70,8 +70,9 @@ test('admin dashboard emits root-relative module assets that exist in the deploy
   const adminHtml = await readFile(join(out, 'admin/index.html'), 'utf8');
   assert.match(adminHtml, /href="\/admin\/admin\.css"/);
   assert.match(adminHtml, /window\.__rfnAdminBoot\s*=\s*\{/);
-  assert.match(adminHtml, /后台脚本未启动/);
-  assert.match(adminHtml, /src="\/admin\/admin-bundle\.node\.js"/);
+  assert.match(adminHtml, /后台脚本未启动，请检查 \/admin\/admin-bundle\.node\.js/);
+  assert.match(adminHtml, /new URL\('\/admin\/admin-bundle\.node\.js\?rev=e05890e', location\.origin\)/);
+  assert.doesNotMatch(adminHtml, /src="\/admin\/admin-bundle\.node\.js"/);
   for (const path of ['admin/admin.js', 'admin/accounts.js', 'admin/admin.css', 'admin/admin-bundle.node.js']) await stat(join(out, path));
 });
 
@@ -123,7 +124,7 @@ test('first-load auth and module fetching are deduplicated across the site shell
   assert.match(core, /sessionStorage\.getItem\('rfn\.site'\)/);
   assert.match(await readFile(join(root, 'docs/assets/css/site.css'), 'utf8'), /auth-pending::before/);
   const admin = await readFile(join(root, 'docs/admin/index.html'), 'utf8');
-  assert.match(admin, /src="\/admin\/admin-bundle\.node\.js"/);
+  assert.match(admin, /new URL\('\/admin\/admin-bundle\.node\.js\?rev=e05890e', location\.origin\)/);
   assert.doesNotMatch(admin, /modulepreload[^>]*\/admin\/(?:admin|accounts)\.js/);
 });
 
