@@ -67,10 +67,19 @@ test('admin dashboard emits root-relative module assets that exist in the deploy
   assert.match(adminHtml, /<link rel=\"modulepreload\" href=\"\/admin\/accounts\.js\" crossorigin>/);
   assert.match(adminHtml, /<link rel=\"modulepreload\" href=\"\/admin\/admin\.js\" crossorigin>/);
   assert.match(adminHtml, /href=\"\/admin\/admin\.css\"/);
-  assert.match(adminHtml, /src=\"\/admin\/admin\.js\"/);
+  assert.match(adminHtml, /import\(['\"]\/admin\/admin\.js['\"]\)\.catch/);
   const adminJs = await readFile(join(out, 'admin/admin.js'), 'utf8');
   assert.match(adminJs, /from ['\"]\/admin\/accounts\.js['\"]/);
   for (const path of ['admin/admin.js', 'admin/accounts.js', 'admin/admin.css']) await stat(join(out, path));
+});
+
+test('protected pages render immediately while auth is checked and bound the auth request', async () => {
+  const css = await readFile(join(root, 'docs/assets/css/site.css'), 'utf8');
+  assert.doesNotMatch(css, /html\.auth-pending body\s*\{\s*visibility:\s*hidden/);
+  for (const page of ['index.html', 'experience.html', 'projects.html', 'resources.html', 'record.html']) {
+    const html = await readFile(join(root, 'docs', page), 'utf8');
+    assert.match(html, /fetch\(\"\/site\.node\.js\",\{credentials:\"same-origin\",cache:\"no-store\",signal:AbortSignal\.timeout\(8000\)\}\)/, `${page} should bound auth waiting`);
+  }
 });
 
 test('all pages use the complete team logo as their favicon', async () => {

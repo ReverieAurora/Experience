@@ -63,9 +63,9 @@ for (const [file, contentType, marker] of [
   ['accounts.js', /(?:java|ecma)script/i, 'initAccounts'],
   ['admin.css', /text\/css/i, '.console-grid'],
 ]) {
-  const src = [...adminMarkup.matchAll(/(?:src|href)=\"([^\"]+)\"/g)]
-    .map(match => new URL(match[1], adminPage))
-    .find(url => url.pathname.endsWith('/' + file));
+  const references = [...adminMarkup.matchAll(/(?:src|href)=\"([^\"]+)\"|import\(['\"]([^'\"]+)['\"]\)/g)]
+    .map(match => match[1] || match[2]);
+  const src = references.map(value => new URL(value, adminPage)).find(url => url.pathname.endsWith('/' + file));
   assert.ok(src, `Missing ${file} in deployed admin page`);
   const response = await fetch(src, {
     headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' },

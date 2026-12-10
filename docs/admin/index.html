@@ -17,7 +17,19 @@
   <link rel="stylesheet" href="/assets/css/site.css">
   <script type="module" src="/assets/js/password-field.js"></script>
   <link rel="stylesheet" href="/admin/admin.css">
-  <script type="module" src="/admin/admin.js"></script>
+  <script type="module">
+    import('/admin/admin.js').catch(function (error) {
+      var message = '后台脚本启动失败：' + (error && error.message ? error.message : String(error));
+      document.querySelectorAll('[data-admin-loading]').forEach(function (node) {
+        node.removeAttribute('data-admin-loading');
+        node.textContent = message;
+        node.classList.add('panel-load-error');
+      });
+      var who = document.getElementById('admin-who');
+      if (who) who.textContent = message;
+      console.error(message, error);
+    });
+  </script>
 </head>
 <body>
   <a class="skip" href="#main">跳到正文</a>

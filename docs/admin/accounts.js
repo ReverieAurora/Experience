@@ -5,7 +5,7 @@ async function adminApi(route, { method = 'GET', body } = {}) {
   if (route === '/users') url = '/api/admin/users.node.js';
   else if (route === '/users/import') url = '/api/admin/users/import.node.js';
   else url = `/api/admin/users/manage.node.js?u=${encodeURIComponent(decodeURIComponent(route.slice('/users/'.length)))}`;
-  const response = await fetch(url, { method, credentials: 'include', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const response = await fetch(url, { method, credentials: 'include', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(12000) });
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) { location.href = '/oauth/admin/start.node.js?next=/admin/'; throw new Error('管理员登录已过期'); }
   if (!response.ok) throw new Error(data.error || `请求失败（${response.status}）`);
