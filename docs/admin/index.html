@@ -17,19 +17,45 @@
   <link rel="stylesheet" href="/assets/css/site.css">
   <script type="module" src="/assets/js/password-field.js"></script>
   <link rel="stylesheet" href="/admin/admin.css">
-  <script type="module">
-    import('/admin/admin.js').catch(function (error) {
-      var message = '后台脚本启动失败：' + (error && error.message ? error.message : String(error));
-      document.querySelectorAll('[data-admin-loading]').forEach(function (node) {
-        node.removeAttribute('data-admin-loading');
-        node.textContent = message;
-        node.classList.add('panel-load-error');
+  <script>
+    (function () {
+      var started = false;
+      function fail(message, error) {
+        document.querySelectorAll('[data-admin-loading]').forEach(function (node) {
+          node.removeAttribute('data-admin-loading');
+          node.textContent = message;
+          node.classList.add('panel-load-error');
+        });
+        var who = document.getElementById('admin-who');
+        if (who && (!started || who.textContent.includes('读取中'))) who.textContent = message;
+        console.error(message, error || '');
+      }
+      window.__rfnAdminBoot = {
+        started: function () {
+          started = true;
+          var who = document.getElementById('admin-who');
+          if (who) who.textContent = '后台已启动，正在读取数据…';
+        },
+        fail: fail
+      };
+      window.addEventListener('error', function (event) {
+        if (started) return;
+        var source = event.filename || event.target && (event.target.src || event.target.href) || '';
+        fail('后台脚本加载失败' + (source ? '：' + source : '，请检查浏览器控制台。'), event.error);
+      }, true);
+      window.addEventListener('unhandledrejection', function (event) {
+        if (!started) fail('后台脚本启动失败：' + String(event.reason && event.reason.message || event.reason), event.reason);
       });
-      var who = document.getElementById('admin-who');
-      if (who) who.textContent = message;
-      console.error(message, error);
-    });
+      window.setTimeout(function () {
+        var pending = document.querySelectorAll('[data-admin-loading]');
+        if (!pending.length) return;
+        fail(started
+          ? '数据接口仍未返回，请检查热铁盒函数响应和浏览器网络面板。'
+          : '后台脚本未启动，请检查 /admin/admin.js 及其依赖是否可访问。');
+      }, 15000);
+    })();
   </script>
+  <script type="module" src="/admin/admin.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到正文</a>
@@ -126,19 +152,6 @@
     <div class="secret-box"><code id="secret-value"></code></div>
     <div class="secret-actions"><button class="btn btn-quiet btn-sm" type="button" id="secret-download" hidden>下载密码 CSV</button><button class="btn btn-sm" type="button" id="secret-copy">复制</button><form method="dialog"><button class="btn btn-quiet btn-sm">完成</button></form></div>
   </dialog>
-  <script>
-    window.setTimeout(function () {
-      var pending = document.querySelectorAll('[data-admin-loading]');
-      if (!pending.length) return;
-      pending.forEach(function (node) {
-        node.removeAttribute('data-admin-loading');
-        node.textContent = '加载超时，请检查网络后刷新重试。';
-        node.classList.add('panel-load-error');
-      });
-      var who = document.getElementById('admin-who');
-      if (who && who.textContent.includes('读取中')) who.textContent = '管理员信息读取超时，请刷新重试。';
-    }, 15000);
-  </script>
   <footer class="site-footer"></footer>
 </body>
 </html>

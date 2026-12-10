@@ -2,6 +2,7 @@ import { $, el, loadSite } from '/assets/js/core.js';
 import { initShell } from '/assets/js/shell.js';
 import { initAccounts } from '/admin/accounts.js';
 
+window.__rfnAdminBoot?.started();
 initShell('admin');
 
 let _repo = '';
@@ -151,8 +152,8 @@ async function loadTaxonomy() {
           ...cats.map((cat) =>
             el('span', { class: 'taxonomy-chip', title: `${cat.functions.length} 个功能` }, cat.name)))));
     container.replaceChildren(...chips);
-  } catch {
-    container.textContent = '读取失败，请刷新重试。';
+  } catch (error) {
+    container.textContent = `读取分类失败：${error.message || '请求异常'}`;
   }
 }
 
@@ -179,6 +180,7 @@ async function loadTaxonomy() {
     ]);
   } catch (error) {
     if (error.message) $('#admin-who').textContent = `错误：${error.message}`;
+    window.__rfnAdminBoot?.fail(`后台初始化失败：${error.message || '请求异常'}`, error);
     document.querySelectorAll('[data-admin-loading]').forEach((node) => {
       node.removeAttribute('data-admin-loading');
       node.textContent = `读取失败：${error.message || '请求异常'}`;

@@ -67,7 +67,9 @@ test('admin dashboard emits root-relative module assets that exist in the deploy
   assert.match(adminHtml, /<link rel=\"modulepreload\" href=\"\/admin\/accounts\.js\" crossorigin>/);
   assert.match(adminHtml, /<link rel=\"modulepreload\" href=\"\/admin\/admin\.js\" crossorigin>/);
   assert.match(adminHtml, /href=\"\/admin\/admin\.css\"/);
-  assert.match(adminHtml, /import\(['\"]\/admin\/admin\.js['\"]\)\.catch/);
+  assert.match(adminHtml, /window\.__rfnAdminBoot\s*=\s*\{/);
+  assert.match(adminHtml, /后台脚本未启动/);
+  assert.match(adminHtml, /type="module" src="\/admin\/admin\.js"/);
   const adminJs = await readFile(join(out, 'admin/admin.js'), 'utf8');
   assert.match(adminJs, /from ['\"]\/admin\/accounts\.js['\"]/);
   for (const path of ['admin/admin.js', 'admin/accounts.js', 'admin/admin.css']) await stat(join(out, path));
