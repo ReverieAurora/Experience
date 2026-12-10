@@ -1,9 +1,7 @@
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
-import { el, $ } from '../assets/js/core.js';
+import { el, $, loadSite } from '../assets/js/core.js';
 import { initShell } from '../assets/js/shell.js';
-
-initShell('editor');
 
 // ── GitHub API ──────────────────────────────────────────────────────────────
 
@@ -1054,35 +1052,33 @@ function render() {
 async function init() {
   const app = document.getElementById('app');
   try {
-    // Load site config (repo info) — cached 60s in sessionStorage
-    let site = null;
-    try {
-      const cached = JSON.parse(sessionStorage.getItem('rfn.site') || 'null');
-      if (cached && Date.now() - cached.t < 60_000) site = cached.v;
-    } catch {}
-    if (!site) {
-      site = await fetch('/site.node.js', { credentials: 'include' }).then((r) => r.json());
-      try { sessionStorage.setItem('rfn.site', JSON.stringify({ t: Date.now(), v: site })); } catch {}
+    initShell('editor');
+    // Use the same fresh site response that supplies the shared header. Editor
+    // permissions must never come from cached identity or failed JSON requests.
+    const site = await loadSite();
+    if (!site.repo || typeof site.oauth !== 'boolean') {
+      throw new Error('无法读取站点配置，请稍后重试。');
     }
-    if (!site.repo) throw new Error('\u65e0\u6cd5\u8bfb\u53d6\u7ad9\u70b9\u914d\u7f6e\u3002');
-    _repo = site.repo; _branch = site.branch || 'main';
-    localPreview = site.localPreview === true && ['localhost', '127.0.0.1'].includes(location.hostname);
-
-    // Check admin
-    const me = await fetch('/auth/me.node.js', { credentials: 'include' }).then((r) => r.json());
-    if (!me.admin) {
+    if (!site.admin) {
       location.href = '/oauth/admin/start.node.js?next=/editor/';
       return;
     }
-
+    _repo = site.repo;
+    _branch = site.branch || 'main';
+    localPreview = site.localPreview === true && ['localhost', '127.0.0.1'].includes(location.hostname);
     if (!localPreview) loadToken();
 
-    // Load index + taxonomy in parallel (index.json is static, taxonomy from same build)
-    app.querySelector('.ed-load-msg').textContent = '\u6b63\u5728\u8f7d\u5165\u7d22\u5f15\u2026';
-    const [indexData, taxoResult] = await Promise.all([
-      fetch('/data/index.node.js', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`\u7d22\u5f15\u8bfb\u53d6\u5931\u8d25 (HTTP ${r.status})`); return r.json(); }),
-      Promise.resolve(null),
-    ]);
+    app.querySelector('.ed-load-msg').textContent = '正在载入索引…';
+    const response = await fetch('/data/index.node.js', { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) {
+      const message = response.status === 401 ? '登录已失效，请重新用 GitHub 管理员账号登录。' :
+        `索引读取失败（HTTP ${response.status}），请稍后重试。`;
+      throw new Error(message);
+    }
+    const indexData = await response.json();
+    if (!indexData.taxonomy || !['experience', 'projects', 'resources'].every(section => Array.isArray(indexData[section]))) {
+      throw new Error('索引格式不正确，请稍后重试。');
+    }
     state.index = indexData;
     state.taxonomy = indexData.taxonomy;
 

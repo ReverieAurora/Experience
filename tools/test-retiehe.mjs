@@ -62,6 +62,15 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
   assert.doesNotMatch(bundle, /sourceMappingURL/); // standalone bundle, no imported site tree
 });
 
+test('editor page uses root-relative paths for shared scripts and styles', async () => {
+  const editor = await readFile(join(out, 'editor/index.html'), 'utf8');
+  for (const path of ['/assets/js/theme-init.js', '/assets/css/site.css', '/editor/editor.css', '/editor/app.js']) {
+    assert.ok(editor.includes(`"${path}"`), `Expected root-relative editor resource ${path}`);
+    await stat(join(out, path.slice(1)));
+  }
+  assert.doesNotMatch(editor, /(?:src|href)="\.\.\//);
+});
+
 test('OAuth start stores signed state in HttpOnly cookie and uses the legacy single callback route', async () => {
   const route = await readFile(join(out, 'oauth/member/start.node.js'), 'utf8');
   const response = createResponse();

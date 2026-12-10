@@ -31,6 +31,33 @@ function memberCookie(response) {
   return cookie.split(';')[0];
 }
 
+// Check the URLs emitted by the deployed HTML, not the original source paths:
+// Retiehe can rewrite script/style URLs to its CDN before serving the page.
+const editorPage = new URL('/editor/', origin);
+const editorMarkup = await (await request(editorPage.pathname, 200)).text();
+for (const [file, contentType, marker] of [
+  ['theme-init.js', /(?:java|ecma)script/i, 'robotics-field-notes.theme'],
+  ['site.css', /text\/css/i, '.site-header'],
+  ['editor.css', /text\/css/i, '.editor-workspace'],
+  ['app.js', /(?:java|ecma)script/i, "initShell('editor')"],
+]) {
+  const src = [...editorMarkup.matchAll(/(?:src|href)="([^"]+)"/g)]
+    .map(match => new URL(match[1], editorPage))
+    .find(url => url.pathname.endsWith('/' + file));
+  assert.ok(src, `Missing ${file} in the deployed editor page`);
+  const response = await fetch(src, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' },
+    signal: AbortSignal.timeout(15000),
+  });
+  assert.ok(response.ok, `Deployed ${file} returned HTTP ${response.status}`);
+  assert.match(response.headers.get('content-type') || '', contentType, `Unexpected content type for ${file}`);
+  assert.ok((await response.text()).includes(marker), `Unexpected file served for ${file}`);
+}
+const editorSite = await (await request('/site.node.js', 200, { cookie: adminCookie })).json();
+assert.equal(editorSite.admin?.login, admin, 'Writing desk site response does not recognize the administrator');
+assert.ok(editorSite.repo, 'Writing desk site response is missing the content repository');
+console.log('Deployed writing desk scripts, styles and administrator identity passed.');
+
 let cleanup = false;
 try {
   cleanup = true;

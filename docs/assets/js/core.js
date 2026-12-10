@@ -66,7 +66,7 @@ export function loadIndex() {
 let sitePromise;
 export function loadSite() {
   // /site.node.js returns dynamic session data on 热铁盒 platform.
-  sitePromise ||= fetch('/site.node.js').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  sitePromise ||= fetch('/site.node.js', { credentials: 'same-origin', cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   return sitePromise;
 }
 
