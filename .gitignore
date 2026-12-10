@@ -9,3 +9,4 @@ docs/_lib/config-data.node.js
 # Output contains runtime secrets. Never commit it.
 /.retiehe-dist/
 /.env.retiehe
+node_modules/

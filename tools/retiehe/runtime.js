@@ -17,7 +17,18 @@ function safeHtml(value) {
 function hostCookie(name, value, age) {
   return { name, value, options: { maxAge: age, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' } };
 }
-function cookie(name) { return req.cookies?.[name] || ''; }
+function cookie(name) {
+  const parsed = req.cookies?.[name];
+  if (typeof parsed === 'string' && parsed) return parsed;
+  const header = req.headers?.cookie || req.headers?.Cookie || req.headers?.get?.('cookie') || '';
+  for (const part of String(header).split(';')) {
+    const at = part.indexOf('=');
+    if (at < 0 || part.slice(0, at).trim() !== name) continue;
+    const value = part.slice(at + 1).trim();
+    try { return decodeURIComponent(value); } catch { return value; }
+  }
+  return '';
+}
 function setCookies(cookies = []) {
   for (const { name, value, options } of cookies) res.cookie(name, value, options);
 }

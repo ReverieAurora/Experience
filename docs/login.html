@@ -62,6 +62,9 @@
         var data = await response.json().catch(function () { return {}; });
         if (!response.ok) throw new Error(data.error || '登录失败，请稍后重试。');
         try { sessionStorage.removeItem('rfn.auth'); sessionStorage.removeItem('rfn.site'); } catch (e) {}
+        var check = await fetch('/auth/me.node.js', { credentials: 'include', cache: 'no-store' });
+        var identity = await check.json().catch(function () { return {}; });
+        if (!identity.user || identity.user.method !== 'password') throw new Error('账号密码已验证，但浏览器没有保存队员登录状态。请确认在原网站域名打开页面，并允许该站点 Cookie。');
         location.replace(data.next || _next);
       } catch (e) { error.textContent = e.message; }
       finally { button.disabled = false; }

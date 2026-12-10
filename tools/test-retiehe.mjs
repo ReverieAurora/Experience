@@ -47,7 +47,7 @@ async function signingFns() {
 test('build emits syntax-valid standalone endpoints, vendors Vditor and removes public article files', async () => {
   const all = await files(out);
   const endpoints = all.filter(p => p.endsWith('.node.js'));
-  assert.equal(endpoints.length, 15);
+  assert.equal(endpoints.length, 16);
   for (const endpoint of endpoints) {
     const check = spawnSync(process.execPath, ['--check', endpoint], { encoding: 'utf8' });
     assert.equal(check.status, 0, `${endpoint}: ${check.stderr}`);
@@ -57,6 +57,10 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
   await stat(join(out, 'editor/vendor/vditor/dist/index.min.js'));
   await stat(join(out, 'editor/vendor/vditor/dist/js/i18n/zh_CN.js'));
   await stat(join(out, 'account/password.html'));
+  const adminBundle = await readFile(join(out, 'admin/admin-bundle.node.js'), 'utf8');
+  assert.match(adminBundle, /application\/javascript/);
+  assert.match(adminBundle, /document\.write/);
+  assert.match(adminBundle, /__rfnAdminBoot/);
   const bundle = await readFile(join(out, 'content.node.js'), 'utf8');
   assert.match(bundle, /oauth-test-secret/);
   assert.doesNotMatch(bundle, /sourceMappingURL/); // standalone bundle, no imported site tree
@@ -64,15 +68,19 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
 
 test('admin dashboard emits root-relative module assets that exist in the deploy output', async () => {
   const adminHtml = await readFile(join(out, 'admin/index.html'), 'utf8');
-  assert.match(adminHtml, /<link rel=\"modulepreload\" href=\"\/admin\/accounts\.js\" crossorigin>/);
-  assert.match(adminHtml, /<link rel=\"modulepreload\" href=\"\/admin\/admin\.js\" crossorigin>/);
-  assert.match(adminHtml, /href=\"\/admin\/admin\.css\"/);
+  assert.match(adminHtml, /href="\/admin\/admin\.css"/);
   assert.match(adminHtml, /window\.__rfnAdminBoot\s*=\s*\{/);
   assert.match(adminHtml, /后台脚本未启动/);
-  assert.match(adminHtml, /type="module" src="\/admin\/admin\.js"/);
-  const adminJs = await readFile(join(out, 'admin/admin.js'), 'utf8');
-  assert.match(adminJs, /from ['\"]\/admin\/accounts\.js['\"]/);
-  for (const path of ['admin/admin.js', 'admin/accounts.js', 'admin/admin.css']) await stat(join(out, path));
+  assert.match(adminHtml, /src="\/admin\/admin-bundle\.node\.js"/);
+  for (const path of ['admin/admin.js', 'admin/accounts.js', 'admin/admin.css', 'admin/admin-bundle.node.js']) await stat(join(out, path));
+});
+
+test('password login verifies the browser session before navigating to first-password setup', async () => {
+  const login = await readFile(join(root, 'docs/login.html'), 'utf8');
+  assert.match(login, /auth\/me\.node\.js/);
+  assert.match(login, /identity\.user\.method !== 'password'/);
+  const passwordPage = await readFile(join(root, 'docs/account/password.html'), 'utf8');
+  assert.match(passwordPage, /没有检测到队员登录状态/);
 });
 
 test('protected pages render immediately while auth is checked and bound the auth request', async () => {
@@ -115,8 +123,8 @@ test('first-load auth and module fetching are deduplicated across the site shell
   assert.match(core, /sessionStorage\.getItem\('rfn\.site'\)/);
   assert.match(await readFile(join(root, 'docs/assets/css/site.css'), 'utf8'), /auth-pending::before/);
   const admin = await readFile(join(root, 'docs/admin/index.html'), 'utf8');
-  assert.match(admin, /rel=\"modulepreload\" href=\"\/admin\/admin\.js\" crossorigin/);
-  assert.match(admin, /rel=\"modulepreload\" href=\"\/admin\/accounts\.js\" crossorigin/);
+  assert.match(admin, /src="\/admin\/admin-bundle\.node\.js"/);
+  assert.doesNotMatch(admin, /modulepreload[^>]*\/admin\/(?:admin|accounts)\.js/);
 });
 
 test('OAuth start stores signed state in HttpOnly cookie and uses the legacy single callback route', async () => {
@@ -218,7 +226,7 @@ test('KV password accounts: create, login, signed session, status revocation and
   const memberCookies = { '__Host-fn_session': token };
   const meRoute = await readFile(join(out, 'auth/me.node.js'), 'utf8');
   const me = createResponse();
-  await runRoute(meRoute, { method: 'GET', body: {}, query: {}, cookies: memberCookies, headers: {} }, me);
+  await runRoute(meRoute, { method: 'GET', body: {}, query: {}, cookies: {}, headers: { cookie: `__Host-fn_session=${encodeURIComponent(token)}` } }, me);
   assert.equal(JSON.parse(me.body).user.username, 'member.one');
   assert.equal(JSON.parse(me.body).user.method, 'password');
   assert.equal(JSON.parse(me.body).user.mustChangePassword, true);
@@ -253,7 +261,7 @@ test('KV password accounts: create, login, signed session, status revocation and
   await runRoute(changeRoute, { method: 'POST', body: { oldPassword: 'x', newPassword: 'y'.repeat(129), next: '/experience.html' }, query: {}, cookies: { '__Host-fn_session': oldToken }, headers: { origin: env.PUBLIC_URL } }, tooLongChange);
   assert.equal(tooLongChange.statusCode, 400);
   const changed = createResponse();
-  await runRoute(changeRoute, { method: 'POST', body: { oldPassword: 'x', newPassword: 'y', next: '/experience.html' }, query: {}, cookies: { '__Host-fn_session': oldToken }, headers: { origin: env.PUBLIC_URL } }, changed);
+  await runRoute(changeRoute, { method: 'POST', body: { oldPassword: 'x', newPassword: 'y', next: '/experience.html' }, query: {}, cookies: {}, headers: { origin: env.PUBLIC_URL, cookie: `__Host-fn_session=${encodeURIComponent(oldToken)}` } }, changed);
   assert.equal(changed.statusCode, 200);
   const afterChange = createResponse();
   const newTokenLine = changed.headers['Set-Cookie'][0];

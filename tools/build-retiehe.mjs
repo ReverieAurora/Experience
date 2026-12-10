@@ -1,6 +1,7 @@
 // Use the existing Retiehe cloud-function interface. Pack the old signing helper and
 // config into each handler so execution doesn't depend on importing large site trees.
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { build as esbuild } from 'esbuild';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIndex, docsRoot } from './build.mjs';
@@ -78,6 +79,17 @@ const passwordHandlers = new Set(['auth-login', 'auth-password', 'api/admin/user
 const source = await Promise.all(Object.entries(outputs).map(async ([target, handler]) => [target,
   `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n${passwordHandlers.has(handler) ? kdf : ''}\n${accounts}\n${handler === 'api/admin/users/import.node' ? accountsImport : ''}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
 ]));
+const adminBundle = await esbuild({
+  entryPoints: [resolve(root, 'docs/admin/admin.js')],
+  bundle: true,
+  write: false,
+  platform: 'browser',
+  format: 'iife',
+  target: 'es2020',
+  minify: true,
+  legalComments: 'none',
+});
+source.push(['admin/admin-bundle.node.js', `res.setHeader('Content-Type', 'application/javascript; charset=utf-8');\nres.setHeader('Cache-Control', 'no-store');\ndocument.write(${JSON.stringify(adminBundle.outputFiles[0].text)});\n`]);
 source.push(['licenses/noble-hashes.txt', await read('tools/retiehe/vendor/noble-hashes.LICENSE')]);
 // Refuse to overwrite an output directory (including the source tree) or reuse stale assets.
 await mkdir(out, { mode: 0o700 });

@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, relative, sep } from 'node:path';
 import { buildIndex, docsRoot, listJson } from './build.mjs';
+import { build as esbuild } from 'esbuild';
 
 const site = JSON.parse(await readFile(join(docsRoot, 'site.json'), 'utf8'));
 const base = site.basePath || '/';
@@ -96,7 +97,7 @@ createServer(async (request, response) => {
       const isPresetAdmin = username === 'local-test' && password === 'preview-only';
       const imported = previewAccounts.get(username);
       if (!username || !(isPresetMember || isPresetAdmin || (imported && imported.passwordHash === previewHash(password) && !imported.disabled))) return sendJson(response, { error: '本地预览：账号或密码不正确。' }, 401);
-      user = { username, name: imported?.name || (isPresetAdmin ? '本地管理员' : '本地预览队员'), mustChangePassword: Boolean(imported?.mustChangePassword) };
+      user = { username, name: imported?.name || (isPresetAdmin ? '本地管理员' : '本地预览队员'), ...(imported || isPresetMember ? { method: 'password' } : {}), mustChangePassword: Boolean(imported?.mustChangePassword) };
       admin = isPresetAdmin ? { login: 'local-test' } : null;
       const next = String(body.next || '/');
       return sendJson(response, { ok: true, next: imported?.mustChangePassword ? `/account/password.html?next=${encodeURIComponent(next)}` : next });
@@ -151,6 +152,10 @@ createServer(async (request, response) => {
     if (['assets/img/inscription.node.js', 'api/assets/img/inscription.node.js'].includes(path)) { const svg = await readFile(join(docsRoot, 'assets/img/inscription.svg')); return response.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8' }).end(svg); }
     if (path.startsWith(`api/preview/repo/repos/${site.repo}/`)) return await repoPreview(request, response, path);
     if (path === 'assets/img/inscription.node.js') { const svg = await readFile(join(docsRoot, 'assets/img/inscription.svg')); return response.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8' }).end(svg); }
+    if (path === 'admin/admin-bundle.node.js') {
+      const bundle = await esbuild({ entryPoints: [join(docsRoot, 'admin/admin.js')], bundle: true, write: false, platform: 'browser', format: 'iife', target: 'es2020', minify: true, legalComments: 'none' });
+      return response.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(bundle.outputFiles[0].text);
+    }
     if (path === 'oauth/member/start.node.js') return response.writeHead(302, { location: url.searchParams.get('next') || '/' }).end();
     if (path === 'oauth/admin/start.node.js') return response.writeHead(302, { location: url.searchParams.get('next') || '/admin/' }).end();
     if (path === 'oauth/editor/start.node.js') return response.writeHead(302, { location: '/editor/' }).end();

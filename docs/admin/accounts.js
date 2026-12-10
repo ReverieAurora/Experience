@@ -1,4 +1,4 @@
-import { $, el, formatDate } from '/assets/js/core.js';
+import { $, el, formatDate } from '../assets/js/core.js';
 
 async function adminApi(route, { method = 'GET', body } = {}) {
   let url;

@@ -59,8 +59,7 @@ assert.ok(editorSite.repo, 'Writing desk site response is missing the content re
 const adminPage = new URL('/admin/', origin);
 const adminMarkup = await (await request(adminPage.pathname, 200, { cookie: adminCookie })).text();
 for (const [file, contentType, marker] of [
-  ['admin.js', /(?:java|ecma)script/i, "initShell('admin')"],
-  ['accounts.js', /(?:java|ecma)script/i, 'initAccounts'],
+  ['admin-bundle.node.js', /(?:java|ecma)script/i, '__rfnAdminBoot'],
   ['admin.css', /text\/css/i, '.console-grid'],
 ]) {
   const references = [...adminMarkup.matchAll(/(?:src|href)=\"([^\"]+)\"|import\(['\"]([^'\"]+)['\"]\)/g)]

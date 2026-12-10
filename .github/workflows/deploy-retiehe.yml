@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install build dependencies
+        run: npm ci
       - name: Test Retiehe build and OAuth handlers locally
         run: node --test tools/test-retiehe.mjs
       - name: Prepare Retiehe output
