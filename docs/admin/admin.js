@@ -5,19 +5,21 @@ import { initAccounts } from './accounts.js';
 window.__rfnAdminBoot?.started();
 initShell('admin');
 
-let _repo = '';
 let _indexPromise;
-let _branch = 'main';
-let apiOrigin = 'https://api.github.com';
+let _dashboardPromise;
 
-// ── GitHub API helpers (read-only, no token needed for public repo) ───────────
-async function ghApi(path) {
-  const r = await fetch(`${apiOrigin}/repos/${_repo}${path}`, {
-    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
-    signal: AbortSignal.timeout(12000),
+async function loadAdminDashboard() {
+  _dashboardPromise ||= fetch('/admin/dashboard.node.js', {
+    credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(12000),
+  }).then(async (response) => {
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    return data;
+  }).catch((error) => {
+    _dashboardPromise = null;
+    throw error;
   });
-  if (!r.ok) throw new Error(`GitHub API ${r.status}`);
-  return r.json();
+  return _dashboardPromise;
 }
 
 // ── 1. Site status panel ──────────────────────────────────────────────────────
@@ -100,7 +102,8 @@ async function loadCommits() {
   const panel = $('#commits-panel');
   if (!panel) return;
   try {
-    const commits = await ghApi(`/commits?sha=${encodeURIComponent(_branch)}&per_page=10`);
+    const snapshot = await loadAdminDashboard();
+    const commits = snapshot.commits || [];
     const rows = commits.map((c) => {
       const msg = c.commit.message.split('\n')[0].slice(0, 72);
       const author = c.commit.author.name || c.author?.login || '—';
@@ -109,7 +112,9 @@ async function loadCommits() {
         el('a', { class: 'commit-msg', href: c.html_url, target: '_blank', rel: 'noopener' }, msg),
         el('span', { class: 'commit-meta' }, author + ' · ' + date));
     });
-    panel.replaceChildren(el('h2', {}, '最近改动'), ...(rows.length ? rows : [el('p', { class: 'panel-desc' }, '暂无改动记录')]));
+    const error = snapshot.errors?.commits;
+    panel.replaceChildren(el('h2', {}, '最近改动'), ...(rows.length ? rows : [el('p', { class: 'panel-desc' }, error || '暂无改动记录')]),
+      ...(error && rows.length ? [el('p', { class: 'panel-desc' }, error)] : []));
   } catch (err) {
     panel.replaceChildren(el('h2', {}, '最近改动'), el('p', { class: 'panel-desc' }, '读取失败：' + err.message));
   }
@@ -120,8 +125,9 @@ async function loadDeploy() {
   const panel = $('#deploy-panel');
   if (!panel) return;
   try {
-    const runs = await ghApi(`/actions/runs?branch=${encodeURIComponent(_branch)}&per_page=5`);
-    const rows = (runs.workflow_runs || []).map((run) => {
+    const snapshot = await loadAdminDashboard();
+    const runs = snapshot.workflow_runs || [];
+    const rows = runs.map((run) => {
       const icon = run.conclusion === 'success' ? '✓' : run.conclusion === 'failure' ? '✗' : '⋯';
       const level = run.conclusion === 'success' ? 'ok' : run.conclusion === 'failure' ? 'bad' : '';
       const date = new Date(run.updated_at).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -129,7 +135,9 @@ async function loadDeploy() {
         el('span', { class: level }, icon + ' ' + run.name),
         el('a', { class: 'commit-meta', href: run.html_url, target: '_blank', rel: 'noopener' }, date + ' ↗'));
     });
-    panel.replaceChildren(el('h2', {}, 'GitHub Actions 构建'), ...(rows.length ? rows : [el('p', { class: 'panel-desc' }, '暂无构建记录')]));
+    const error = snapshot.errors?.workflow_runs;
+    panel.replaceChildren(el('h2', {}, 'GitHub Actions 构建'), ...(rows.length ? rows : [el('p', { class: 'panel-desc' }, error || '暂无构建记录')]),
+      ...(error && rows.length ? [el('p', { class: 'panel-desc' }, error)] : []));
   } catch (err) {
     panel.replaceChildren(el('h2', {}, 'GitHub Actions 构建'), el('p', { class: 'panel-desc' }, '读取失败：' + err.message));
   }
@@ -164,12 +172,6 @@ async function loadTaxonomy() {
     if (siteData.__error) throw new Error(`站点信息读取失败：${siteData.__error}`);
     if (!siteData.admin) { location.href = '/oauth/admin/start.node.js?next=/admin/'; return; }
     $('#admin-who').textContent = `当前管理员：@${siteData.admin.login}`;
-    _repo = siteData.repo || '';
-    _branch = siteData.branch || 'main';
-    if (siteData.localPreview && ['localhost', '127.0.0.1'].includes(location.hostname)) {
-      apiOrigin = '/api/preview/repo';
-    }
-
     await Promise.all([
       loadStatus(siteData),
       loadTaxonomy(),

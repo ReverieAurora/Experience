@@ -51,6 +51,7 @@ const outputs = {
   'api/admin/users.node.js': 'api/admin/users.node',
   'api/admin/users/import.node.js': 'api/admin/users/import.node',
   'api/admin/users/manage.node.js': 'api/admin/users/manage.node',
+  'admin/dashboard.node.js': 'admin-dashboard',
   'oauth/member/start.node.js': 'oauth-member-start',
   'oauth/admin/start.node.js': 'oauth-admin-start',
   'oauth/editor/start.node.js': 'oauth-editor-start',
@@ -70,10 +71,22 @@ const content = Object.create(null);
 for (const { path } of [...index.experience, ...index.projects, ...index.resources]) {
   content[path] = JSON.parse(await read(`docs/${path}`));
 }
+let adminDashboard = { commits: [], workflow_runs: [], errors: {} };
+if (env.ADMIN_DASHBOARD_FILE || env.ADMIN_DASHBOARD_JSON) {
+  try {
+    const raw = env.ADMIN_DASHBOARD_FILE
+      ? await readFile(env.ADMIN_DASHBOARD_FILE, 'utf8')
+      : env.ADMIN_DASHBOARD_JSON;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed.commits) && Array.isArray(parsed.workflow_runs)) adminDashboard = parsed;
+    else throw new Error('expected commits and workflow_runs arrays');
+  } catch (error) { throw new Error(`Cannot load admin dashboard snapshot: ${error.message}`); }
+}
 const setups = {
   'site': `const SITE = ${JSON.stringify(site)};`,
   'content': `const CONTENT = ${JSON.stringify(content)};`,
   'data-index': `const INDEX = ${JSON.stringify(index)};`,
+  'admin-dashboard': `const ADMIN_DASHBOARD = ${JSON.stringify(adminDashboard)};`,
 };
 const passwordHandlers = new Set(['auth-login', 'auth-password', 'api/admin/users.node', 'api/admin/users/import.node', 'api/admin/users/manage.node']);
 const source = await Promise.all(Object.entries(outputs).map(async ([target, handler]) => [target,

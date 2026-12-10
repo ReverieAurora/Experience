@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: retiehe-site
   cancel-in-progress: false
@@ -22,6 +23,12 @@ jobs:
         run: npm ci
       - name: Test Retiehe build and OAuth handlers locally
         run: node --test tools/test-retiehe.mjs
+      - name: Fetch admin dashboard snapshot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: node tools/fetch-admin-dashboard.mjs > "$RUNNER_TEMP/admin-dashboard.json"
       - name: Prepare Retiehe output
         env:
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
@@ -33,6 +40,7 @@ jobs:
           SESSION_DAYS: ${{ vars.SESSION_DAYS }}
           ADMIN_HOURS: ${{ vars.ADMIN_HOURS }}
           RTH_CONTENT_BRANCH: ${{ github.ref_name }}
+          ADMIN_DASHBOARD_FILE: ${{ runner.temp }}/admin-dashboard.json
         run: node tools/build-retiehe.mjs
       - uses: denoland/setup-deno@v2
         with:

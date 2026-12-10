@@ -18,7 +18,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const secret = 'retiehe-local-test-secret-0123456789';
 const env = { ...process.env, SESSION_SECRET: secret, PUBLIC_URL: 'https://robotics.example.org', OAUTH_CLIENT_ID: 'client-test',
   OAUTH_CLIENT_SECRET: 'oauth-test-secret', ADMIN_GITHUB_USERS: 'AdminOne', MEMBER_GITHUB_USERS: 'TeamTwo',
-  RTH_CONTENT_BRANCH: 'feature/retiehe-compatible' };
+  RTH_CONTENT_BRANCH: 'feature/retiehe-compatible', ADMIN_DASHBOARD_JSON: JSON.stringify({ commits: [{ commit: { message: 'snapshot commit', author: { name: 'CI', date: '2026-12-10T00:00:00Z' } }, html_url: 'https://github.com/example/commit' }], workflow_runs: [{ name: 'Deploy', conclusion: 'success', updated_at: '2026-12-10T00:00:00Z', html_url: 'https://github.com/example/run' }], errors: {} }) };
 let out;
 test.before(async () => {
   const temp = await mkdtemp(join(tmpdir(), 'rfn-retiehe-test-'));
@@ -47,7 +47,7 @@ async function signingFns() {
 test('build emits syntax-valid standalone endpoints, vendors Vditor and removes public article files', async () => {
   const all = await files(out);
   const endpoints = all.filter(p => p.endsWith('.node.js'));
-  assert.equal(endpoints.length, 16);
+  assert.equal(endpoints.length, 17);
   for (const endpoint of endpoints) {
     const check = spawnSync(process.execPath, ['--check', endpoint], { encoding: 'utf8' });
     assert.equal(check.status, 0, `${endpoint}: ${check.stderr}`);
@@ -74,6 +74,20 @@ test('admin dashboard emits root-relative module assets that exist in the deploy
   assert.match(adminHtml, /new URL\('\/admin\/admin-bundle\.node\.js\?rev=e05890e', location\.origin\)/);
   assert.doesNotMatch(adminHtml, /src="\/admin\/admin-bundle\.node\.js"/);
   for (const path of ['admin/admin.js', 'admin/accounts.js', 'admin/admin.css', 'admin/admin-bundle.node.js']) await stat(join(out, path));
+});
+
+test('admin dashboard snapshot endpoint is admin-only and serves the CI snapshot', async () => {
+  const route = await readFile(join(out, 'admin/dashboard.node.js'), 'utf8');
+  const anonymous = createResponse();
+  await runRoute(route, { method: 'GET', cookies: {}, headers: {} }, anonymous);
+  assert.equal(anonymous.statusCode, 401);
+  const sign = await signingFns();
+  const adminToken = await sign.signToken({ gh: 'AdminOne', n: 'Admin', aud: '__Host-fn_admin', e: Date.now() + 60_000 }, secret);
+  const authorized = createResponse();
+  await runRoute(route, { method: 'GET', cookies: { '__Host-fn_admin': adminToken }, headers: {} }, authorized);
+  const data = JSON.parse(authorized.body);
+  assert.equal(data.commits[0].commit.message, 'snapshot commit');
+  assert.equal(data.workflow_runs[0].name, 'Deploy');
 });
 
 test('password login verifies the browser session before navigating to first-password setup', async () => {

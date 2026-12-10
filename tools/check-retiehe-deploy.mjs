@@ -77,6 +77,8 @@ const dashboardIndex = await (await request('/data/index.node.js', 200, { cookie
 assert.ok(Array.isArray(dashboardIndex.experience) && Array.isArray(dashboardIndex.projects) && Array.isArray(dashboardIndex.resources), 'Admin dashboard index is missing content arrays');
 const dashboardAccounts = await (await request('/api/admin/users.node.js', 200, { cookie: adminCookie })).json();
 assert.ok(Array.isArray(dashboardAccounts.users), 'Admin dashboard account endpoint did not return a users array');
+const dashboardSnapshot = await (await request('/admin/dashboard.node.js', 200, { cookie: adminCookie })).json();
+assert.ok(Array.isArray(dashboardSnapshot.commits) && Array.isArray(dashboardSnapshot.workflow_runs), 'Admin dashboard snapshot endpoint returned malformed data');
 console.log('Deployed admin dashboard assets, identity, stats index, and accounts endpoint passed.');
 
 console.log('Deployed writing desk scripts, styles and administrator identity passed.');

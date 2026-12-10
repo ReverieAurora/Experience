@@ -152,6 +152,10 @@ createServer(async (request, response) => {
     if (['assets/img/inscription.node.js', 'api/assets/img/inscription.node.js'].includes(path)) { const svg = await readFile(join(docsRoot, 'assets/img/inscription.svg')); return response.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8' }).end(svg); }
     if (path.startsWith(`api/preview/repo/repos/${site.repo}/`)) return await repoPreview(request, response, path);
     if (path === 'assets/img/inscription.node.js') { const svg = await readFile(join(docsRoot, 'assets/img/inscription.svg')); return response.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8' }).end(svg); }
+    if (path === 'admin/dashboard.node.js') {
+      if (!admin) return sendJson(response, { error: '本地预览管理员未登录。' }, 401);
+      return sendJson(response, { commits: [], workflow_runs: [], errors: {} });
+    }
     if (path === 'admin/admin-bundle.node.js') {
       const bundle = await esbuild({ entryPoints: [join(docsRoot, 'admin/admin.js')], bundle: true, write: false, platform: 'browser', format: 'iife', target: 'es2020', minify: true, legalComments: 'none' });
       return response.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(bundle.outputFiles[0].text);
