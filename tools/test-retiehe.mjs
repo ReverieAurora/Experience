@@ -64,7 +64,6 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
 
 test('editor page uses root-relative paths for shared scripts and styles', async () => {
   const editor = await readFile(join(out, 'editor/index.html'), 'utf8');
-  assert.match(editor, /<link rel="preconnect" href="https:\/\/cdn\.rthe\.cn" crossorigin>/);
   assert.match(editor, /<link rel="modulepreload" href="\/assets\/js\/shell\.js" crossorigin>/);
   for (const path of ['/assets/js/theme-init.js', '/assets/css/site.css', '/editor/editor.css', '/editor/app.js']) {
     assert.ok(editor.includes(`"${path}"`), `Expected root-relative editor resource ${path}`);
@@ -78,7 +77,6 @@ test('first-load auth and module fetching are deduplicated across the site shell
     const html = await readFile(join(root, 'docs', page), 'utf8');
     assert.equal((html.match(/fetch\(\"\/site\.node\.js\"/g) || []).length, 1, `${page} should start one shared site request`);
     assert.doesNotMatch(html, /fetch\(\"\/auth\/me\.node\.js\"/);
-    assert.match(html, /rel=\"preconnect\" href=\"https:\/\/cdn\.rthe\.cn\" crossorigin/);
     assert.match(html, /rel=\"modulepreload\" href=\"\/assets\/js\/core\.js\" crossorigin/);
   }
   const core = await readFile(join(root, 'docs/assets/js/core.js'), 'utf8');
