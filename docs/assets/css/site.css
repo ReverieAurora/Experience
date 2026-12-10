@@ -112,6 +112,15 @@ ul[role="list"], ol[role="list"] { list-style: none; padding: 0; }
 ::selection { background: var(--accent); color: var(--accent-ink); }
 :focus-visible { outline: 2px solid var(--cool); outline-offset: 3px; border-radius: 4px; }
 [hidden] { display: none !important; }
+html.auth-pending body { visibility: hidden; }
+html.auth-pending::before {
+  content: ""; position: fixed; z-index: 9999; left: 50%; top: 50%; width: 28px; height: 28px;
+  margin: -14px 0 0 -14px; border: 2px solid var(--line); border-top-color: var(--accent);
+  border-radius: 50%; animation: auth-wait-spin .75s linear infinite; visibility: visible;
+}
+@keyframes auth-wait-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { html.auth-pending::before { animation: none; } }
+
 
 .wrap { width: min(100% - 2 * var(--gutter), var(--wrap)); margin-inline: auto; }
 .skip {

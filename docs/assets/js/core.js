@@ -65,8 +65,25 @@ export function loadIndex() {
 
 let sitePromise;
 export function loadSite() {
-  // /site.node.js returns dynamic session data on 热铁盒 platform.
-  sitePromise ||= fetch('/site.node.js', { credentials: 'same-origin', cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  if (sitePromise) return sitePromise;
+  if (window.__rfnSiteData) return Promise.resolve(window.__rfnSiteData);
+  try {
+    const cached = JSON.parse(sessionStorage.getItem('rfn.site') || 'null');
+    if (cached?.d && (cached.d.user || cached.d.admin) && Date.now() - cached.t < 60_000) {
+      window.__rfnSiteData = cached.d;
+      return Promise.resolve(cached.d);
+    }
+  } catch { /* storage is optional */ }
+  sitePromise = window.__rfnSitePromise || fetch('/site.node.js', { credentials: 'same-origin', cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((site) => {
+      window.__rfnSiteData = site;
+      if (site.user || site.admin) {
+        try { sessionStorage.setItem('rfn.site', JSON.stringify({ d: site, t: Date.now() })); } catch { /* storage is optional */ }
+      }
+      return site;
+    }).catch(() => ({}));
+  window.__rfnSitePromise = sitePromise;
   return sitePromise;
 }
 

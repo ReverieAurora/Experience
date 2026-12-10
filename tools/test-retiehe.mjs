@@ -64,11 +64,30 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
 
 test('editor page uses root-relative paths for shared scripts and styles', async () => {
   const editor = await readFile(join(out, 'editor/index.html'), 'utf8');
+  assert.match(editor, /<link rel="preconnect" href="https:\/\/cdn\.rthe\.cn" crossorigin>/);
+  assert.match(editor, /<link rel="modulepreload" href="\/assets\/js\/shell\.js" crossorigin>/);
   for (const path of ['/assets/js/theme-init.js', '/assets/css/site.css', '/editor/editor.css', '/editor/app.js']) {
     assert.ok(editor.includes(`"${path}"`), `Expected root-relative editor resource ${path}`);
     await stat(join(out, path.slice(1)));
   }
   assert.doesNotMatch(editor, /(?:src|href)="\.\.\//);
+});
+
+test('first-load auth and module fetching are deduplicated across the site shell', async () => {
+  for (const page of ['index.html', 'experience.html', 'projects.html', 'resources.html', 'record.html']) {
+    const html = await readFile(join(root, 'docs', page), 'utf8');
+    assert.equal((html.match(/fetch\(\"\/site\.node\.js\"/g) || []).length, 1, `${page} should start one shared site request`);
+    assert.doesNotMatch(html, /fetch\(\"\/auth\/me\.node\.js\"/);
+    assert.match(html, /rel=\"preconnect\" href=\"https:\/\/cdn\.rthe\.cn\" crossorigin/);
+    assert.match(html, /rel=\"modulepreload\" href=\"\/assets\/js\/core\.js\" crossorigin/);
+  }
+  const core = await readFile(join(root, 'docs/assets/js/core.js'), 'utf8');
+  assert.match(core, /window\.__rfnSitePromise \|\| fetch/);
+  assert.match(core, /sessionStorage\.getItem\('rfn\.site'\)/);
+  assert.match(await readFile(join(root, 'docs/assets/css/site.css'), 'utf8'), /auth-pending::before/);
+  const admin = await readFile(join(root, 'docs/admin/index.html'), 'utf8');
+  assert.match(admin, /rel=\"modulepreload\" href=\"\/admin\/admin\.js\" crossorigin/);
+  assert.match(admin, /rel=\"modulepreload\" href=\"\/admin\/accounts\.js\" crossorigin/);
 });
 
 test('OAuth start stores signed state in HttpOnly cookie and uses the legacy single callback route', async () => {
@@ -244,12 +263,18 @@ test('CSV import generates one-time credentials and persists only password hashe
   assert.equal(kvStores.get('accounts').size, 1);
 });
 
-test('protected page auth cache ignores negative results and OAuth callback clears old auth cache', async () => {
+test('protected pages share the site auth request, ignore negative cache, and OAuth clears site cache', async () => {
   const home = await readFile(join(root, 'docs/index.html'), 'utf8');
   const login = await readFile(join(root, 'docs/login.html'), 'utf8');
   const callback = await readFile(join(out, 'oauth/member/callback.node.js'), 'utf8');
-  assert.match(home, /_ac\.d\.user&&Date\.now\(\)-_ac\.t<_AT/);
-  assert.match(home, /else sessionStorage\.removeItem\(_AK\)/);
+  assert.match(home, /_AK=\"rfn\.site\"/);
+  assert.match(home, /window\.__rfnSitePromise/);
+  assert.match(home, /window\.__rfnSiteData=_cached\.d/);
+  assert.match(home, /auth-pending/);
+  assert.match(home, /_request=fetch\(\"\/site\.node\.js\"/);
+  const core = await readFile(join(root, 'docs/assets/js/core.js'), 'utf8');
+  assert.match(core, /if \(window\.__rfnSiteData\) return Promise\.resolve/);
+  assert.match(core, /window\.__rfnSitePromise \|\| fetch/);
   assert.match(login, /sessionStorage\.removeItem\('rfn\.auth'\)/);
   assert.match(callback, /sessionStorage\.removeItem\('rfn\.auth'\)/);
   assert.match(login, /auth\/login\.node\.js/);

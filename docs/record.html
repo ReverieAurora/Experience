@@ -2,26 +2,40 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <link rel="preconnect" href="https://cdn.rthe.cn" crossorigin>
+  <link rel="dns-prefetch" href="//cdn.rthe.cn">
+  <link rel="modulepreload" href="/assets/js/core.js" crossorigin>
+  <link rel="modulepreload" href="/assets/js/entries.js" crossorigin>
+  <link rel="modulepreload" href="/assets/js/markdown.js" crossorigin>
+  <link rel="modulepreload" href="/assets/js/pages/record.js" crossorigin>
+  <link rel="modulepreload" href="/assets/js/search.js" crossorigin>
+  <link rel="modulepreload" href="/assets/js/shell.js" crossorigin>
+  <link rel="modulepreload" href="/assets/vendor/marked.esm.js" crossorigin>
+  <link rel="modulepreload" href="/assets/vendor/purify.es.mjs" crossorigin>
   <script>(function(){
-  document.documentElement.style.visibility="hidden";
-  var _AK="rfn.auth",_AT=60000;
-  function _ap(d){
-    if(!d.user){location.replace("/login.html?next="+encodeURIComponent(location.pathname+location.search));}
-    else if(d.user.mustChangePassword){location.replace("/account/password.html?next="+encodeURIComponent(location.pathname+location.search));}
-    else{document.documentElement.style.visibility="";}
+  document.documentElement.classList.add("auth-pending");
+  var _AK="rfn.site",_AT=60000;
+  function _apply(d){
+    if(!d||(!d.user&&!d.admin)){location.replace("/login.html?next="+encodeURIComponent(location.pathname+location.search));return;}
+    if(d.user&&d.user.mustChangePassword){location.replace("/account/password.html?next="+encodeURIComponent(location.pathname+location.search));return;}
+    document.documentElement.classList.remove("auth-pending");
   }
   try{
-    var _ac=JSON.parse(sessionStorage.getItem(_AK)||"null");
-    if(_ac&&_ac.d&&_ac.d.user&&Date.now()-_ac.t<_AT){_ap(_ac.d);return;}
-    if(_ac&&!_ac.d?.user)sessionStorage.removeItem(_AK);
+    var _cached=JSON.parse(sessionStorage.getItem(_AK)||"null");
+    if(_cached&&_cached.d&&(_cached.d.user||_cached.d.admin)&&Date.now()-_cached.t<_AT){window.__rfnSiteData=_cached.d;_apply(_cached.d);return;}
+    sessionStorage.removeItem("rfn.auth");
+    if(_cached&&(!_cached.d||(!_cached.d.user&&!_cached.d.admin)))sessionStorage.removeItem(_AK);
   }catch(e){}
-  fetch("/auth/me.node.js",{credentials:"include"})
-    .then(function(r){return r.ok?r.json():{user:null};})
-    .then(function(d){
-      try{if(d.user)sessionStorage.setItem(_AK,JSON.stringify({d:d,t:Date.now()}));else sessionStorage.removeItem(_AK);}catch(e){}
-      _ap(d);
-    })
-    .catch(function(){document.documentElement.style.visibility="";});
+  var _request=window.__rfnSitePromise;
+  if(!_request){
+    _request=fetch("/site.node.js",{credentials:"same-origin",cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();});
+    window.__rfnSitePromise=_request;
+  }
+  _request.then(function(d){
+    window.__rfnSiteData=d;
+    try{if(d&&(d.user||d.admin))sessionStorage.setItem(_AK,JSON.stringify({d:d,t:Date.now()}));else sessionStorage.removeItem(_AK);}catch(e){}
+    _apply(d);
+  }).catch(function(){document.documentElement.classList.remove("auth-pending");});
 })();</script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>档案 · 机你太美</title>

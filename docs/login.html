@@ -2,6 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <link rel="preconnect" href="https://cdn.rthe.cn" crossorigin>
+  <link rel="dns-prefetch" href="//cdn.rthe.cn">
+  <link rel="modulepreload" href="/assets/js/core.js" crossorigin>
+  <link rel="modulepreload" href="/assets/js/password-field.js" crossorigin>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <title>登录 · 机你太美</title>
@@ -15,7 +19,7 @@
     var _next = new URLSearchParams(location.search).get('next') || '/';
     if (!/^\/(?![\/\\])[^\\\u0000-\u001f\u007f]*$/.test(_next)) _next = '/';
     // A stale negative cache must never short-circuit the real session check.
-    try { sessionStorage.removeItem('rfn.auth'); } catch (e) {}
+    try { sessionStorage.removeItem('rfn.auth'); sessionStorage.removeItem('rfn.site'); } catch (e) {}
   </script>
 </head>
 <body data-page="login">
@@ -50,7 +54,7 @@
   <script>
     var _gh = document.getElementById('github-link');
     _gh.href = '/oauth/member/start.node.js?next=' + encodeURIComponent(_next);
-    _gh.addEventListener('click', function () { try { sessionStorage.removeItem('rfn.auth'); } catch (e) {} });
+    _gh.addEventListener('click', function () { try { sessionStorage.removeItem('rfn.auth'); sessionStorage.removeItem('rfn.site'); } catch (e) {} });
     document.getElementById('password-login-form').addEventListener('submit', async function (event) {
       event.preventDefault();
       var form = event.currentTarget, button = form.querySelector('button[type="submit"]'), error = document.getElementById('login-error');

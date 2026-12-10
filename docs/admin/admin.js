@@ -1,10 +1,11 @@
-import { $, el } from '/assets/js/core.js';
+import { $, el, loadSite } from '/assets/js/core.js';
 import { initShell } from '/assets/js/shell.js';
 import { initAccounts } from './accounts.js';
 
 initShell('admin');
 
 let _repo = '';
+let _indexPromise;
 let _branch = 'main';
 let apiOrigin = 'https://api.github.com';
 
@@ -41,13 +42,19 @@ $('#sync-now').addEventListener('click', async (e) => {
 });
 
 // ── 2. Content stats panel ────────────────────────────────────────────────────
+function loadAdminIndex() {
+  _indexPromise ||= fetch('/data/index.node.js', { credentials: 'same-origin', cache: 'no-store' }).then((response) => {
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  });
+  return _indexPromise;
+}
+
 async function loadStats() {
   const panel = $('#stats-panel');
   if (!panel) return;
   try {
-    const res = await fetch('/data/index.node.js', { cache: 'no-cache' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const index = await res.json();
+    const index = await loadAdminIndex();
 
     const expCount = index.experience.length;
     const projCount = index.projects.length;
@@ -128,9 +135,7 @@ async function loadTaxonomy() {
   const container = $('#taxonomy-list');
   if (!container) return;
   try {
-    const res = await fetch('/data/index.node.js', { credentials: 'include', cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const { taxonomy } = await res.json();
+    const { taxonomy } = await loadAdminIndex();
     const groups = Object.create(null);
     for (const cat of taxonomy.categories || []) {
       (groups[cat.group] = groups[cat.group] || []).push(cat);
@@ -150,12 +155,9 @@ async function loadTaxonomy() {
 // ── Init ──────────────────────────────────────────────────────────────────────
 (async () => {
   try {
-    const [me, siteData] = await Promise.all([
-      fetch('/auth/me.node.js', { credentials: 'include' }).then((r) => r.json()),
-      fetch('/site.node.js', { credentials: 'include' }).then((r) => r.json()),
-    ]);
-    if (!me.admin) { location.href = '/oauth/admin/start.node.js?next=/admin/'; return; }
-    $('#admin-who').textContent = `当前管理员：@${me.admin.login}`;
+    const siteData = await loadSite();
+    if (!siteData.admin) { location.href = '/oauth/admin/start.node.js?next=/admin/'; return; }
+    $('#admin-who').textContent = `当前管理员：@${siteData.admin.login}`;
     _repo = siteData.repo || '';
     _branch = siteData.branch || 'main';
     if (siteData.localPreview && ['localhost', '127.0.0.1'].includes(location.hostname)) {
