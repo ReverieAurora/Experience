@@ -1,6 +1,6 @@
 import { $, el, loadSite } from '/assets/js/core.js';
 import { initShell } from '/assets/js/shell.js';
-import { initAccounts } from './accounts.js';
+import { initAccounts } from '/admin/accounts.js';
 
 initShell('admin');
 

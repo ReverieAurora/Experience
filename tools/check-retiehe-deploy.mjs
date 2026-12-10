@@ -56,6 +56,33 @@ for (const [file, contentType, marker] of [
 const editorSite = await (await request('/site.node.js', 200, { cookie: adminCookie })).json();
 assert.equal(editorSite.admin?.login, admin, 'Writing desk site response does not recognize the administrator');
 assert.ok(editorSite.repo, 'Writing desk site response is missing the content repository');
+const adminPage = new URL('/admin/', origin);
+const adminMarkup = await (await request(adminPage.pathname, 200, { cookie: adminCookie })).text();
+for (const [file, contentType, marker] of [
+  ['admin.js', /(?:java|ecma)script/i, "initShell('admin')"],
+  ['accounts.js', /(?:java|ecma)script/i, 'initAccounts'],
+  ['admin.css', /text\/css/i, '.console-grid'],
+]) {
+  const src = [...adminMarkup.matchAll(/(?:src|href)=\"([^\"]+)\"/g)]
+    .map(match => new URL(match[1], adminPage))
+    .find(url => url.pathname.endsWith('/' + file));
+  assert.ok(src, `Missing ${file} in deployed admin page`);
+  const response = await fetch(src, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' },
+    signal: AbortSignal.timeout(15000),
+  });
+  assert.ok(response.ok, `Deployed admin ${file} returned HTTP ${response.status}`);
+  assert.match(response.headers.get('content-type') || '', contentType, `Unexpected content type for admin ${file}`);
+  assert.ok((await response.text()).includes(marker), `Unexpected file served for admin ${file}`);
+}
+const dashboardSite = await (await request('/site.node.js', 200, { cookie: adminCookie })).json();
+assert.equal(dashboardSite.admin?.login, admin, 'Admin dashboard site endpoint did not recognize the administrator');
+const dashboardIndex = await (await request('/data/index.node.js', 200, { cookie: adminCookie })).json();
+assert.ok(Array.isArray(dashboardIndex.experience) && Array.isArray(dashboardIndex.projects) && Array.isArray(dashboardIndex.resources), 'Admin dashboard index is missing content arrays');
+const dashboardAccounts = await (await request('/api/admin/users.node.js', 200, { cookie: adminCookie })).json();
+assert.ok(Array.isArray(dashboardAccounts.users), 'Admin dashboard account endpoint did not return a users array');
+console.log('Deployed admin dashboard assets, identity, stats index, and accounts endpoint passed.');
+
 console.log('Deployed writing desk scripts, styles and administrator identity passed.');
 
 let cleanup = false;

@@ -62,6 +62,17 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
   assert.doesNotMatch(bundle, /sourceMappingURL/); // standalone bundle, no imported site tree
 });
 
+test('admin dashboard emits root-relative module assets that exist in the deploy output', async () => {
+  const adminHtml = await readFile(join(out, 'admin/index.html'), 'utf8');
+  assert.match(adminHtml, /<link rel=\"modulepreload\" href=\"\/admin\/accounts\.js\" crossorigin>/);
+  assert.match(adminHtml, /<link rel=\"modulepreload\" href=\"\/admin\/admin\.js\" crossorigin>/);
+  assert.match(adminHtml, /href=\"\/admin\/admin\.css\"/);
+  assert.match(adminHtml, /src=\"\/admin\/admin\.js\"/);
+  const adminJs = await readFile(join(out, 'admin/admin.js'), 'utf8');
+  assert.match(adminJs, /from ['\"]\/admin\/accounts\.js['\"]/);
+  for (const path of ['admin/admin.js', 'admin/accounts.js', 'admin/admin.css']) await stat(join(out, path));
+});
+
 test('all pages use the complete team logo as their favicon', async () => {
   const pages = ['index.html', 'experience.html', 'projects.html', 'resources.html', 'record.html', 'login.html', 'admin/index.html', 'editor/index.html', 'account/password.html'];
   for (const page of pages) {
