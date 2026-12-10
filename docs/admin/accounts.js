@@ -69,19 +69,47 @@ $('#create-account-form')?.addEventListener('submit', async event => {
   try { const data = await adminApi('/users', { method: 'POST', body }); users.push(data.user); renderAccounts(); form.reset(); if (data.password) showSecret('账号已创建', '初始密码只显示一次，请及时复制并安全地交给队员。', data.password); }
   catch (e) { error.textContent = e.message; } finally { button.disabled = false; }
 });
-$('#accounts-csv-file')?.addEventListener('change', async event => { const file = event.currentTarget.files[0]; if (file) $('#accounts-csv').value = await file.text(); });
+const csvPicker = $('#accounts-csv-file');
+const csvChooser = $('#choose-accounts-csv');
+const csvName = $('#accounts-csv-name');
+const csvInput = $('#accounts-csv');
+const csvImport = $('#import-accounts');
+csvInput.addEventListener('input', () => { csvName.textContent = ''; });
+csvChooser.addEventListener('click', () => csvPicker.click());
+csvPicker.addEventListener('change', async () => {
+  const file = csvPicker.files[0];
+  csvPicker.value = '';
+  if (!file) return;
+  const error = $('#import-accounts-error');
+  error.textContent = '';
+  csvChooser.disabled = csvImport.disabled = csvInput.readOnly = true;
+  try {
+    if (!/\.csv$/i.test(file.name)) throw new Error('请选择 .csv 文件。');
+    csvInput.value = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+    csvName.textContent = file.name;
+  } catch (cause) {
+    error.textContent = cause instanceof TypeError ? '无法读取文件，请使用 UTF-8 编码的 CSV。' : cause.message;
+  } finally {
+    csvChooser.disabled = csvImport.disabled = csvInput.readOnly = false;
+  }
+});
 $('#import-accounts')?.addEventListener('click', async event => {
   const button = event.currentTarget, error = $('#import-accounts-error'), csv = $('#accounts-csv').value; error.textContent = '';
   if (!csv.trim()) { error.textContent = '请选择或粘贴 CSV 文件内容。'; return; }
-  button.disabled = true; button.textContent = '导入中…';
+  button.disabled = csvChooser.disabled = csvInput.readOnly = true;
+  button.textContent = '导入中…';
   try {
     const data = await adminApi('/users/import', { method: 'POST', body: { csv } });
     users = [...users, ...(data.users || [])].sort((a, b) => a.username.localeCompare(b.username)); renderAccounts();
-    $('#accounts-csv').value = ''; $('#accounts-csv-file').value = '';
+    csvInput.value = '';
+    csvName.textContent = '';
     if (data.credentials?.length) {
       const quote = value => `"${String(value).replaceAll('"', '""')}"`;
       const csvOut = ['username,password', ...data.credentials.map(item => `${quote(item.username)},${quote(item.password)}`)].join('\r\n');
       showSecret(`已导入 ${data.users.length} 个账号`, '以下是自动生成的初始密码，仅显示这一次。请下载并妥善保管；下载后不要把文件留在公用电脑。', csvOut, csvOut);
     } else alert(`已导入 ${data.users.length} 个账号。`);
-  } catch (e) { error.textContent = e.message; } finally { button.disabled = false; button.textContent = '校验并导入'; }
+  } catch (e) { error.textContent = e.message; } finally {
+    button.disabled = csvChooser.disabled = csvInput.readOnly = false;
+    button.textContent = '校验并导入';
+  }
 });

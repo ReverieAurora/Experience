@@ -22,7 +22,7 @@ function header(page) {
       el('span', {}, el('strong', {}, '机你太美'), el('small', {}, 'Robotics Field Notes'))),
     el('nav', { class: 'site-nav', 'aria-label': '主要导航' },
       nav.map(([id, href, label]) => el('a', { href, 'aria-current': id === page || (page === 'record' && id === document.body.dataset.section) ? 'page' : null }, label))),
-    el('div', { class: 'header-actions' }, searchButton, themeButton, adminBtn, accountButton(), write));
+    el('div', { class: 'header-actions' }, searchButton, themeButton, adminBtn, accountButton(), page === 'editor' ? null : write));
 }
 
 const userIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.3-3.6 4.2-5.4 7.5-5.4s6.2 1.8 7.5 5.4"/></svg>';

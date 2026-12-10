@@ -9,6 +9,7 @@
   <link rel="icon" href="/assets/img/mark.svg" type="image/svg+xml">
   <script src="/assets/js/theme-init.js"></script>
   <link rel="stylesheet" href="/assets/css/site.css">
+  <script type="module" src="/assets/js/password-field.js"></script>
   <link rel="stylesheet" href="./admin.css">
   <script type="module" src="./admin.js"></script>
 </head>
@@ -32,7 +33,10 @@
           <label class="field"><span>用户名</span><input class="input" name="username" required minlength="2" maxlength="32" pattern="[a-z0-9A-Z][a-z0-9A-Z_.\-]{1,31}" placeholder="例如 zhangsan" autocapitalize="none" spellcheck="false"></label>
           <label class="field"><span>显示名称</span><input class="input" name="name" maxlength="40" placeholder="例如 张三"></label>
           <label class="field"><span>备注</span><input class="input" name="note" maxlength="200" placeholder="例如 2027 届机械组"></label>
-          <label class="field"><span>初始密码（留空则生成）</span><input class="input" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="至少 12 位"></label>
+          <div class="field">
+            <label class="field-label" for="initial-password">初始密码（留空则生成）</label>
+            <div class="password-field" data-password-field><input class="input" id="initial-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="至少 12 位"></div>
+          </div>
           <p class="form-error" id="create-account-error" role="alert"></p>
           <button class="btn" type="submit">创建账号</button>
         </form>
@@ -40,8 +44,12 @@
       <div class="panel">
         <h2>批量导入 CSV</h2>
         <p class="panel-desc">格式：username,name,note,password。密码列可留空，系统会生成随机临时密码并只显示一次；单次最多 25 个账号；CSV 不会保存到仓库。</p>
-        <label class="field"><span>选择 CSV 文件</span><input class="input" id="accounts-csv-file" type="file" accept=".csv,text/csv"></label>
-        <label class="field"><span>或粘贴 CSV 内容</span><textarea class="input" id="accounts-csv" rows="5" spellcheck="false" placeholder="username,name,note,password&#10;zhangsan,张三,机械组,"></textarea></label>
+        <div class="file-control">
+          <button class="btn btn-quiet btn-sm" type="button" id="choose-accounts-csv">选择 CSV 文件</button>
+          <input id="accounts-csv-file" type="file" accept=".csv,text/csv" hidden>
+          <span id="accounts-csv-name" class="file-name" role="status"></span>
+        </div>
+        <label class="field"><span>CSV 内容</span><textarea class="input" id="accounts-csv" rows="5" spellcheck="false" placeholder="username,name,note,password&#10;zhangsan,张三,机械组,"></textarea></label>
         <p class="form-error" id="import-accounts-error" role="alert"></p>
         <button class="btn btn-quiet" type="button" id="import-accounts">校验并导入</button>
         <a class="account-template" download="accounts-template.csv" href="data:text/csv;charset=utf-8,username%2Cname%2Cnote%2Cpassword%0Azhangsan%2C%E5%BC%A0%E4%B8%89%2C%E6%9C%BA%E6%A2%B0%E7%BB%84%2C">下载 CSV 模板</a>

@@ -10,6 +10,7 @@
   <script src="/assets/js/theme-init.js"></script>
   <link rel="preload" href="/assets/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/css/site.css">
+  <script type="module" src="/assets/js/password-field.js"></script>
   <script>
     var _next = new URLSearchParams(location.search).get('next') || '/';
     if (!/^\/(?![\/\\])[^\\\u0000-\u001f\u007f]*$/.test(_next)) _next = '/';
@@ -30,7 +31,10 @@
       <p class="login-lead">队员可使用管理员分配的账号密码登录，也可使用已加入名单的 GitHub 账号。</p>
       <form id="password-login-form" method="post" action="/auth/login.node.js">
         <label class="field"><span>用户名</span><input class="input" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
-        <label class="field"><span>密码</span><input class="input" name="password" type="password" autocomplete="current-password" required></label>
+        <div class="field">
+          <label class="field-label" for="login-password">密码</label>
+          <div class="password-field" data-password-field><input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required></div>
+        </div>
         <p class="login-error" id="login-error" role="alert"></p>
         <button class="btn login-submit" type="submit">账号密码登录 <span class="arrow" aria-hidden="true">→</span></button>
       </form>

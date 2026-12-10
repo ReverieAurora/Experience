@@ -1,6 +1,9 @@
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
 import { el, $ } from '../assets/js/core.js';
+import { initShell } from '../assets/js/shell.js';
+
+initShell('editor');
 
 // ── GitHub API ──────────────────────────────────────────────────────────────
 
@@ -104,7 +107,6 @@ let state = {
   filePath: null,
   fileSha: null,
   dirty: false,
-  adminName: '',
 };
 
 function navigate(patch) {
@@ -146,6 +148,11 @@ function contentType(path) {
 // ── Vditor (markdown editor) ─────────────────────────────────────────────────
 
 let _vditor = null;
+const isNight = () => document.documentElement.dataset.theme === 'night';
+const themeObserver = new MutationObserver(() => {
+  _vditor?.setTheme(isNight() ? 'dark' : 'classic', isNight() ? 'dark' : 'light');
+});
+themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 function destroyVditor() {
   if (_vditor) { try { _vditor.destroy(); } catch {} _vditor = null; }
@@ -177,10 +184,10 @@ async function mountVditor(container, fallback, reportError, onChange) {
     // Vditor shows its table row and column controls in WYSIWYG mode.
     mode: 'wysiwyg',
     lang: 'zh_CN',
-    theme: document.documentElement.dataset.theme === 'night' ? 'dark' : 'classic',
+    theme: isNight() ? 'dark' : 'classic',
     cdn: BASE,
     minHeight: 460,
-    preview: { actions: ['desktop', 'tablet', 'mobile'] },
+    preview: { actions: ['desktop', 'tablet', 'mobile'], theme: { current: isNight() ? 'dark' : 'light' } },
     toolbar: ['headings', 'bold', 'italic', 'strike', '|',
               'code', 'inline-code', '|', 'table', 'link', '|',
               'upload', '|', 'edit-mode', 'fullscreen'],
@@ -205,6 +212,7 @@ async function mountVditor(container, fallback, reportError, onChange) {
       if (editor.getValue() !== fallback.value) editor.setValue(fallback.value, true);
       ready = true;
       _vditor = editor;
+      editor.setTheme(isNight() ? 'dark' : 'classic', isNight() ? 'dark' : 'light');
       fallback.hidden = true;
       container.hidden = false;
       container.style.display = '';
@@ -353,18 +361,6 @@ function viewList() {
   const projItems = idx.projects || [];
   const resItems = idx.resources || [];
 
-  const tabs = ['experience', 'projects', 'resources'];
-  const tabLabels = { experience: '\u9009\u578b\u7ecf\u9a8c', projects: '\u9879\u76ee\u8bb0\u5f55', resources: '\u8d44\u6599\u63a8\u8350' };
-  const tabCounts = { experience: expItems.length, projects: projItems.length, resources: resItems.length };
-
-  const nav = el('div', { class: 'ed-nav', style: 'flex-direction:row;flex-wrap:wrap;gap:6px;margin-bottom:24px' },
-    ...tabs.map((t) => {
-      const a = el('a', { href: '#', class: state.category === t ? 'is-active' : '', 'aria-current': state.category === t ? 'page' : null },
-        tabLabels[t], el('span', { class: 'count' }, tabCounts[t]));
-      a.addEventListener('click', (e) => { e.preventDefault(); navigate({ category: t }); });
-      return a;
-    }));
-
   let content;
   if (state.category === 'experience') {
     const groups = [];
@@ -391,11 +387,11 @@ function viewList() {
 
   return el('div', {},
     el('div', { class: 'ed-head' },
-      el('h1', {}, tabLabels[state.category]),
+      el('h2', {}, CONTENT_SECTIONS[state.category]),
       el('span', { class: 'spacer' }),
       markdownImportControl((draft) => openNew(state.category === 'experience' ? cats[0] : null, draft)),
       el('button', { class: 'btn btn-sm', type: 'button', onclick() { openNew(state.category === 'experience' ? cats[0] : null); } }, '\u65b0\u5efa')),
-    nav, content);
+    content);
 }
 
 // List row rendered from preloaded index metadata — no network call.
@@ -498,7 +494,7 @@ function markdownImportControl(onImport, className = 'btn btn-quiet btn-sm') {
       button.disabled = false;
     }
   });
-  return el('span', { class: 'ed-import' }, button, picker, status);
+  return el('span', { class: 'file-control ed-import' }, button, picker, status);
 }
 
 // Template definitions
@@ -705,7 +701,7 @@ function viewEdit() {
   const header = el('div', { class: 'ed-head' },
 
     backBtn,
-    el('h1', {}, state.fileSha ? '\u7f16\u8f91' : '\u65b0\u5efa'),
+    el('h2', {}, state.fileSha ? '\u7f16\u8f91' : '\u65b0\u5efa'),
     el('span', { class: 'spacer' }),
     statusEl,
     saveBtn,
@@ -986,16 +982,16 @@ function viewSiteSettings() {
 
   return el('div', {},
     el('div', { class: 'ed-head' },
-      el('h1', {}, '分类与参数'),
+      el('h2', {}, '分类与参数'),
       el('span', { class: 'spacer' }),
       statusEl, saveBtn,
       el('p', { class: 'hint' }, '保存后重新构建索引（约1分钟生效）')),
     el('div', { class: 'ed-panel', style: 'max-width:900px' },
-      el('h2', { class: 'tx-section' }, '经验分类'),
+      el('h3', { class: 'tx-section' }, '经验分类'),
       catList, addCatBtn,
-      el('h2', { class: 'tx-section' }, '验证方式'),
+      el('h3', { class: 'tx-section' }, '验证方式'),
       evidenceList, addEvidBtn,
-      el('h2', { class: 'tx-section' }, '项目状态'),
+      el('h3', { class: 'tx-section' }, '项目状态'),
       statusList, addStatusBtn));
 }
 
@@ -1016,61 +1012,31 @@ function simpleStringList(items, onDirty) {
 
 // ── Shell / render ────────────────────────────────────────────────────────────
 
-function sidebar() {
-  const cats = state.taxonomy?.categories || [];
-  const expCount = state.files.filter((p) => p.includes('/experience/')).length;
-  const projCount = state.files.filter((p) => p.includes('/projects/')).length;
-  const resCount = state.files.filter((p) => p.includes('/resources/')).length;
+const CONTENT_SECTIONS = { experience: '选型经验', projects: '项目记录', resources: '资料推荐' };
 
-  const navItems = [
-    ['\u9009\u578b\u7ecf\u9a8c', 'list', 'experience', expCount],
-    ['\u9879\u76ee\u8bb0\u5f55', 'list', 'projects', projCount],
-    ['\u8d44\u6599\u63a8\u8350', 'list', 'resources', resCount],
-  ];
-
-  const nav = el('nav', { class: 'ed-nav', 'aria-label': '\u5185\u5bb9\u7c7b\u578b' },
-    el('p', { class: 'ed-nav-group' }, '\u5185\u5bb9'),
-    ...navItems.map(([label, view, cat, count]) => {
-      const active = state.view === view && state.category === cat;
-      const a = el('a', { href: '#', 'aria-current': active ? 'page' : null }, label, el('span', { class: 'count' }, count));
-      a.addEventListener('click', (event) => {
-        event.preventDefault();
-        if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
-        navigate({ view: 'list', category: cat });
-      });
-      return a;
-    }),
-    el('p', { class: 'ed-nav-group', style: 'margin-top:12px' }, '\u8bbe\u7f6e'),
-    (() => {
-      const a = el('a', { href: '#', 'aria-current': state.view === 'settings' ? 'page' : null }, '\u5206\u7c7b\u4e0e\u53c2\u6570');
-      a.addEventListener('click', async (event) => {
-        event.preventDefault();
-        if (state.view === 'settings' || state.saving || a.getAttribute('aria-busy') === 'true') return;
-        if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
-        a.setAttribute('aria-busy', 'true');
-        try {
-          await ensureToken();
-          const { text, sha } = await ghReadFile('docs/content/taxonomy.json');
-          if (a.isConnected) navigate({ view: 'settings', taxonomy: JSON.parse(text), taxonomySha: sha });
-        } catch (error) { if (a.isConnected) alert(`读取分类失败：${error.message}`); }
-        finally { a.removeAttribute('aria-busy'); }
-      });
-      return a;
-    })(),
-  );
-
-  const foot = el('div', { class: 'ed-side-foot' },
-    state.adminName ? el('span', { class: 'who' }, `@${state.adminName}`) : null,
-    el('a', { href: '/admin/' }, '\u540e\u53f0\u7ba1\u7406'),
-    el('a', { href: '/index.html' }, '\u8fd4\u56de\u7f51\u7ad9'),
-  );
-
-  return el('aside', { class: 'ed-side' },
-    el('a', { href: '/', class: 'ed-brand' },
-      el('img', { src: '../assets/img/mark.svg', alt: '' }),
-      el('div', {}, el('strong', {}, '\u673a\u4f60\u592a\u7f8e'), el('small', {}, 'Field Notes Editor'))),
-    nav,
-    foot);
+function workspaceNav() {
+  const sections = Object.entries(CONTENT_SECTIONS).map(([category, label]) =>
+    el('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.view !== 'settings' && state.category === category), onclick() {
+      if (state.view === 'list' && state.category === category) return;
+      if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
+      navigate({ view: 'list', category });
+    } }, label, el('span', { class: 'count' }, state.index[category]?.length || 0)));
+  const settings = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.view === 'settings') }, '分类与参数');
+  settings.addEventListener('click', async () => {
+    if (state.view === 'settings' || state.saving) return;
+    if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
+    settings.disabled = true;
+    try {
+      await ensureToken();
+      const { text, sha } = await ghReadFile('docs/content/taxonomy.json');
+      if (settings.isConnected) navigate({ view: 'settings', taxonomy: JSON.parse(text), taxonomySha: sha });
+    } catch (error) {
+      if (settings.isConnected) alert(`读取分类失败：${error.message}`);
+    } finally {
+      settings.disabled = false;
+    }
+  });
+  return el('nav', { class: 'chips ed-nav', 'aria-label': '写作后台导航' }, sections, settings);
 }
 
 function render() {
@@ -1080,7 +1046,7 @@ function render() {
   if (state.view === 'edit') mainContent = viewEdit();
   else if (state.view === 'settings') mainContent = viewSiteSettings();
   else mainContent = viewList();
-  app.replaceChildren(sidebar(), el('main', { class: 'ed-main' }, mainContent));
+  app.replaceChildren(workspaceNav(), mainContent);
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
@@ -1108,7 +1074,6 @@ async function init() {
       location.href = '/oauth/admin/start.node.js?next=/editor/';
       return;
     }
-    state.adminName = me.admin.login;
 
     if (!localPreview) loadToken();
 

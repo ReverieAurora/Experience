@@ -246,13 +246,28 @@ body[data-page="home"] .site-header:not(.is-scrolled) { position: fixed; inset: 
 .badge[data-level="sample"]::before { border-radius: 1px; transform: rotate(45deg); }
 
 .field { display: grid; gap: 6px; }
-.field > span { color: var(--muted); font-size: 12px; letter-spacing: .06em; }
+.field > span, .field > .field-label { color: var(--muted); font-size: 12px; letter-spacing: .06em; }
 .input, .select {
   height: 40px; width: 100%; padding: 0 13px;
   border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--ink);
   transition: border-color .25s, box-shadow .25s;
 }
+.file-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; max-width: 100%; }
+.file-name { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.password-field { position: relative; min-width: 0; }
+.password-field.is-enhanced .input { padding-inline-end: 48px; }
+.password-field .input::-ms-reveal { display: none; }
+.password-toggle {
+  position: absolute; inset: 0 3px 0 auto;
+  display: grid; place-items: center; width: 40px;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted);
+}
+.password-toggle:hover { color: var(--ink); }
+.password-toggle:focus-visible { outline-offset: -3px; }
+.password-toggle svg { width: 18px; height: 18px; }
+.password-toggle .eye-slash { display: none; }
+.password-toggle[data-visible="true"] .eye-slash { display: block; }
 .input::placeholder { color: var(--faint); }
 .input:focus, .select:focus { outline: none; border-color: var(--cool); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cool) 18%, transparent); }
 .segmented { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; }
