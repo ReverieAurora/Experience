@@ -186,8 +186,8 @@ createServer(async (request, response) => {
       if (baseEntry && (!admin && baseEntry.memberOwner !== owner)) return sendJson(response, { error: '只能修改自己发布的文章。' }, 403);
       const currentSha = base ? createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${base.length}\0`), base])).digest('hex') : '';
       if ((body.baseSha || '') !== currentSha) return sendJson(response, { error: '文章版本已变化，请刷新后重试。' }, 409);
-      let entry;
-      try { entry = JSON.parse(body.content); } catch { return sendJson(response, { error: '文章 JSON 格式不正确。' }, 400); }
+      const entry = body.entry;
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return sendJson(response, { error: '文章格式不正确。' }, 400);
       if (!entry?.title?.trim()) return sendJson(response, { error: '请填写文章标题。' }, 400);
       for (const key of ['pinned', 'sample']) { if (baseEntry && Object.hasOwn(baseEntry,key)) entry[key]=baseEntry[key]; else delete entry[key]; }
       if (!admin) { entry.memberOwner = owner; entry.author = baseEntry?.author || user.name || user.username; }

@@ -18,7 +18,7 @@ async function request(path, data, method = 'POST') {
 try {
   assert.equal((await request('/auth/login.node.js', { username: 'preview-member', password: 'preview-only' }))[0], 200);
   const article = { title: '本地审核流程验证', summary: 'preview', url: 'https://example.org', area: 'test', kind: 'guide', publisher: 'test', body: '# 正文', tags: [] };
-  const [queuedStatus, queued] = await request('/editor/submissions.node.js', { path: 'content/resources/local-review-flow.json', content: JSON.stringify(article), baseSha: '' });
+  const [queuedStatus, queued] = await request('/editor/submissions.node.js', { path: 'content/resources/local-review-flow.json', entry: article, baseSha: '' });
   assert.equal(queuedStatus, 201, JSON.stringify(queued));
   const ownPending = await (await fetch(origin + '/editor/submissions.node.js')).json();
   assert.equal(ownPending.submissions[0].status, 'pending');
@@ -35,7 +35,7 @@ try {
   assert.equal((await fetch(origin + '/content.node.js?path=content/resources/local-review-flow.json')).status, 200);
   assert.equal((await request(`/admin/submissions.node.js?id=${queued.id}`, { status: 'approved' }, 'PATCH'))[0], 200, 'approve retry is idempotent');
   await request('/auth/login.node.js', { username: 'preview-member', password: 'preview-only' });
-  const [, second] = await request('/editor/submissions.node.js', { path: 'content/resources/local-review-rejected.json', content: JSON.stringify({ ...article, title: '驳回测试稿' }), baseSha: '' });
+  const [, second] = await request('/editor/submissions.node.js', { path: 'content/resources/local-review-rejected.json', entry: { ...article, title: '驳回测试稿' }, baseSha: '' });
   await request('/auth/login.node.js', { username: 'local-test', password: 'preview-only' });
   const [rejectStatus, rejected] = await request(`/admin/submissions.node.js?id=${second.id}`, { status: 'rejected', note: '请补充资料来源。' }, 'PATCH');
   assert.equal(rejectStatus, 200, JSON.stringify(rejected));

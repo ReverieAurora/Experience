@@ -53,10 +53,9 @@ async function saveSubmission(item) {
   if (record.length > 65_535) throw submissionError('稿件超过存储限制，请缩短内容后再提交。', 413);
   submissionDb().set(SUBMISSION_PREFIX + item.id, record);
 }
-async function createSubmission({ user, path, content, baseSha, baseEntry, index }) {
-  if (typeof content !== 'string' || content.length > 28_000) throw submissionError('稿件不能超过 28,000 字符。', 413);
-  let entry;
-  try { entry = JSON.parse(content); } catch { throw submissionError('文章格式不正确。', 400); }
+async function createSubmission({ user, path, entry, baseSha, baseEntry, index }) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw submissionError('文章格式不正确。', 400);
+  if (JSON.stringify(entry).length > 28_000) throw submissionError('稿件不能超过 28,000 字符。', 413);
   if (typeof entry?.title !== 'string' || !entry.title.trim() || Array.isArray(entry)) throw submissionError('请填写文章标题。', 400);
   if (entry.body != null && typeof entry.body !== 'string') throw submissionError('正文格式不正确。', 400);
   if (path.startsWith('content/resources/')) {

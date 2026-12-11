@@ -21,6 +21,6 @@ serve(async () => {
   if (baseEntry && !ownsEntry(member, baseEntry)) return json({ error: '只能修改自己发布的文章。' }, 403);
   const currentSha = CONTENT_SHA[path] || '';
   if ((body.baseSha || '') !== currentSha) return json({ error: '文章版本已变化，请刷新后重新载入。' }, 409);
-  const result = await createSubmission({ user: member, path, content: body.content, baseSha: currentSha, baseEntry, index: INDEX });
+  const result = await createSubmission({ user: member, path, entry: body.entry, baseSha: currentSha, baseEntry, index: INDEX });
   return json(result, 201);
 });

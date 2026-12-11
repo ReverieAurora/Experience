@@ -115,9 +115,9 @@ test('review endpoints enforce owner boundaries and publish only through the doc
 
   const submit = await readFile(join(out, 'editor/submissions.node.js'), 'utf8');
   const articlePath = 'content/resources/test-review-teamtwo.json';
-  const content = JSON.stringify({ title: 'Review integration test', url: 'https://example.org', body: '# Full body', tags: [] });
+  const entry = { title: 'Review integration test', url: 'https://example.org', body: '# Full body', tags: [] };
   const created = createResponse();
-  await runRoute(submit, { method: 'POST', body: { path: articlePath, content, baseSha: '' }, cookies: { '__Host-fn_session': member }, headers: { origin: env.PUBLIC_URL } }, created);
+  await runRoute(submit, { method: 'POST', body: { path: articlePath, entry, baseSha: '' }, cookies: { '__Host-fn_session': member }, headers: { origin: env.PUBLIC_URL } }, created);
   assert.equal(created.statusCode, 201, created.body);
   const id = JSON.parse(created.body).id;
   assert.equal(id.length, 24);
@@ -127,7 +127,7 @@ test('review endpoints enforce owner boundaries and publish only through the doc
   assert.equal(JSON.parse(queue.body).submissions[0].id, id);
   assert.equal(Object.hasOwn(JSON.parse(queue.body).submissions[0], 'content'), false);
 
-  const encoded = Buffer.from(content).toString('base64');
+  const encoded = Buffer.from(JSON.stringify(entry)).toString('base64');
   let publishedSha = '';
   let putPath = '';
   const fetchGithub = async (url, options = {}) => {
@@ -154,7 +154,7 @@ test('review endpoints enforce owner boundaries and publish only through the doc
   assert.equal(JSON.parse(duplicate.body).submission.publishedSha, publishedSha);
 
   const raceArticle = createResponse();
-  await runRoute(submit, { method: 'POST', body: { path: 'content/resources/test-review-race.json', content, baseSha: '' }, cookies: { '__Host-fn_session': member }, headers: { origin: env.PUBLIC_URL } }, raceArticle);
+  await runRoute(submit, { method: 'POST', body: { path: 'content/resources/test-review-race.json', entry, baseSha: '' }, cookies: { '__Host-fn_session': member }, headers: { origin: env.PUBLIC_URL } }, raceArticle);
   const raceId = JSON.parse(raceArticle.body).id;
   let releaseGithubUser;
   let signalGithubUser;

@@ -751,7 +751,7 @@ function viewEdit() {
         statusEl.textContent = '\u5df2\u4fdd\u5b58'; statusEl.className = 'ed-status ok';
       } else {
         await fetchSubmissions({ method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: state.filePath.slice(5), content, baseSha: state.isNew ? '' : state.fileSha }) });
+          body: JSON.stringify({ path: state.filePath.slice(5), entry: e, baseSha: state.isNew ? '' : state.fileSha }) });
         state.dirty = false;
         state.submitted = true;
         statusEl.textContent = '已提交，请在「我的投稿」查看审核进度。'; statusEl.className = 'ed-status ok';

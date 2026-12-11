@@ -22,7 +22,7 @@ async function request(path, status, { method = 'GET', cookie, data } = {}) {
     const response = await fetch(new URL(path, origin), {
       method, headers, body: data && JSON.stringify(data), redirect: 'manual', signal: AbortSignal.timeout(15000),
     });
-    if ([429, 502, 503, 504].includes(response.status) && attempt < 4) {
+    if ((response.status === 429 || (method === 'GET' && [502, 503, 504].includes(response.status))) && attempt < 4) {
       const retryAfter = Number(response.headers.get('retry-after'));
       const delayMs = Number.isFinite(retryAfter) && retryAfter > 0
         ? Math.min(10_000, retryAfter * 1000)
@@ -32,7 +32,7 @@ async function request(path, status, { method = 'GET', cookie, data } = {}) {
     }
     const expected = [status].flat();
     if (!expected.includes(response.status)) {
-      const detail = await response.clone().text().catch(() => '');
+      const detail = response.status >= 400 ? (await response.json().catch(() => ({}))).error : '';
       assert.fail(`${method} ${path.split('?')[0]} returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 240)}` : ''}`);
     }
     return response;
@@ -129,7 +129,7 @@ try {
   const submissionPath = `content/resources/deploy-check-${username}.json`;
   const submitted = await request('/editor/submissions.node.js', 201, {
     method: 'POST', cookie: newSession,
-    data: { path: submissionPath, baseSha: '', content: JSON.stringify({ title: 'Deployment review check', summary: 'Temporary moderation smoke test', area: 'test', kind: 'test', publisher: 'CI', url: 'https://example.org', tags: [], body: '', date: new Date().toISOString() }) },
+    data: { path: submissionPath, baseSha: '', entry: { title: 'Deployment review check', summary: 'Temporary moderation smoke test', area: 'test', kind: 'test', publisher: 'CI', url: 'https://example.org', tags: [], body: '', date: new Date().toISOString() } },
   });
   const submission = await submitted.json();
   assert.ok(submission.id, 'Member editor did not queue a review submission');
