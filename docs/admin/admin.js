@@ -65,6 +65,8 @@ async function loadStats() {
     const index = await loadAdminIndex();
 
     const expCount = index.experience.length;
+    const typeCounts = new Map((index.taxonomy?.experienceTypes || []).map((item) => [item.name, 0]));
+    for (const e of index.experience) { const type = index.taxonomy?.experienceTypes?.find((item) => item.id === e.experienceType)?.name; if (type) typeCounts.set(type, (typeCounts.get(type) || 0) + 1); }
     const projCount = index.projects.length;
     const resCount = index.resources.length;
 
@@ -83,11 +85,13 @@ async function loadStats() {
     panel.replaceChildren(
       el('h2', {}, '内容统计'),
       el('dl', { class: 'status-list' },
-        el('div', {}, el('dt', {}, '选型经验'), el('dd', {}, expCount + ' 篇')),
+        el('div', {}, el('dt', {}, '经验分享'), el('dd', {}, expCount + ' 篇')),
         el('div', {}, el('dt', {}, '项目记录'), el('dd', {}, projCount + ' 个')),
         el('div', {}, el('dt', {}, '资料推荐'), el('dd', {}, resCount + ' 条')),
         el('div', {}, el('dt', {}, '本周新增'), el('dd', {}, newThisWeek + ' 篇')),
       ),
+      el('h3', { class: 'panel-sub' }, '经验类型分布'),
+      el('dl', { class: 'status-list' }, ...typeCounts.entries().map(([name, count]) => el('div', {}, el('dt', {}, name), el('dd', {}, count + ' 篇')))),
       el('h3', { class: 'panel-sub' }, '贡献排名（经验篇数）'),
       el('dl', { class: 'status-list' },
         ...authorRows.map(([author, count]) =>

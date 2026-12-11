@@ -72,7 +72,9 @@ function copyLinkButton() {
 
 function renderExperience(index, entry, data) {
   const cat = findCategory(index, entry.category);
+  const experienceType = index.taxonomy.experienceTypes?.find((item) => item.id === entry.experienceType)?.name;
   const back = new URLSearchParams(params.get('back') || '');
+  if (!back.size && entry.experienceType) back.set('type', entry.experienceType);
   const backUrl = `./experience.html?${back.size ? back : new URLSearchParams({ category: entry.category })}`;
   markSection('experience');
   document.title = `${entry.title} · 机你太美`;
@@ -81,13 +83,14 @@ function renderExperience(index, entry, data) {
     el('span', { class: 'latin' }, `No.${pad(entry.no)}`),
     functionName(index, entry) ? el('span', {}, `${cat.functionLabel}：${functionName(index, entry)}`) : null,
     evidenceBadge(index, entry),
+    experienceType ? el('span', { class: 'badge' }, experienceType) : null,
     entry.author ? el('span', {}, `作者 ${entry.author}`) : null,
     entry.date ? el('time', { datetime: entry.date }, formatDate(entry.date)) : null,
     entry.words ? el('span', {}, `约 ${Math.max(1, Math.round(entry.words / 400))} 分钟读完`) : null,
   ];
   const head = el('header', { class: 'article-head rise' },
     el('nav', { class: 'crumbs', 'aria-label': '位置' },
-      el('a', { href: './experience.html' }, '选型经验'), el('span', { 'aria-hidden': 'true' }, '/'),
+      el('a', { href: './experience.html' }, '经验分享'), el('span', { 'aria-hidden': 'true' }, '/'),
       el('a', { href: `./experience.html?group=${encodeURIComponent(cat.group)}` }, cat.group), el('span', { 'aria-hidden': 'true' }, '/'),
       el('a', { href: `./experience.html?category=${encodeURIComponent(cat.id)}` }, cat.name)),
     el('h1', {}, entry.title),

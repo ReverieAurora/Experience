@@ -4,7 +4,7 @@ import { initSearch } from './search.js';
 
 const nav = [
   ['home', '/index.html', '总览'],
-  ['experience', '/experience.html', '选型经验'],
+  ['experience', '/experience.html', '经验分享'],
   ['projects', '/projects.html', '项目记录'],
   ['resources', '/resources.html', '资料推荐'],
 ];

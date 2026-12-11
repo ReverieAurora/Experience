@@ -639,7 +639,7 @@ function markdownImportControl(onImport, className = 'btn btn-quiet btn-sm') {
 // Template definitions
 const TEMPLATES = {
   experience: {
-    label: '\u6b63\u6587',
+    label: '\u7ecf\u9a8c\u5206\u4eab',
     desc: '\u901a\u7528 Markdown \u6b63\u6587\uff0c\u9002\u5408\u9009\u578b\u7ecf\u9a8c\u7b49\u957f\u6587\u7ae0',
     icon: '\ud83d\udcdd',
   },
@@ -703,7 +703,7 @@ function createFromTemplate(tpl, cat, draft) {
   if (tpl === 'experience') {
     const catId = cat?.id || (state.taxonomy?.categories?.[0]?.id ?? 'other');
     filePath = `docs/content/experience/${catId}/${id}.json`;
-    entry = { title: '', summary: '', category: catId, function: cat?.functions?.[0]?.id ?? '', tags: [], evidence: 'none', body: '', links: [], author: '', date: dateLocal() };
+    entry = { title: '', summary: '', category: catId, experienceType: 'selection', function: cat?.functions?.[0]?.id ?? '', tags: [], evidence: 'none', body: '', links: [], author: '', date: dateLocal() };
   } else if (tpl === 'projects') {
     filePath = `docs/content/projects/${id}.json`;
     entry = { title: '', summary: '', season: '', area: '', status: '\u7ef4\u62a4\u4e2d', reuse: '', tags: [], docs: '', repository: '', body: '', date: dateLocal() };
@@ -894,6 +894,7 @@ function viewEdit() {
     formFields.push(
       field('标题', input_({ placeholder: '经验标题', maxlength: '100' }, e.title, (v) => { e.title = v; })),
       field('摘要', textarea_(2, e.summary, (v) => { e.summary = v; }), '一两句话概括核心结论'),
+      field('经验类型', select_((state.taxonomy?.experienceTypes || []).map((item) => [item.id, item.name]), e.experienceType || 'selection', (v) => { e.experienceType = v; })),
       el('div', { class: 'ed-row' },
         field('分类', el('input', { class: 'input', value: cat ? `${cat.group} · ${cat.name}` : e.category || '', disabled: '', style: 'opacity:.7' })),
         field(cat?.functionLabel || '功能', select_(funcOptions, e.function, (v) => { e.function = v; }))),
@@ -1096,6 +1097,10 @@ function viewSiteSettings() {
   const statusEl = el('span', { class: 'ed-status' });
   const onDirty = () => { state.dirty = true; };
 
+  const experienceTypes = idNameListEditor(taxo.experienceTypes ??= [], onDirty, '经验类型名');
+  const addExperienceTypeBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加经验类型');
+  addExperienceTypeBtn.addEventListener('click', () => { taxo.experienceTypes.push({ id: '', name: '' }); experienceTypes._refresh(); onDirty(); });
+
   const catList = el('div', { class: 'tx-cards' });
   const refreshCats = () => {
     catList.replaceChildren(...taxo.categories.map((cat, i) =>
@@ -1136,6 +1141,7 @@ function viewSiteSettings() {
       // Fill in any missing ids
       for (const cat of taxo.categories) { if (!cat.id) cat.id = toSlug(cat.name); for (const fn of cat.functions) { if (!fn.id) fn.id = toSlug(fn.name); } }
       for (const ev of taxo.evidence) { if (!ev.id) ev.id = toSlug(ev.name); }
+      for (const type of taxo.experienceTypes) { if (!type.id) type.id = toSlug(type.name); }
       const text = JSON.stringify(taxo, null, 2);
       const result = await ghWriteFile('docs/content/taxonomy.json', text, fileSha, 'taxonomy: update categories');
       fileSha = state.taxonomySha = result.content.sha;
@@ -1157,7 +1163,9 @@ function viewSiteSettings() {
       statusEl, saveBtn,
       el('p', { class: 'hint' }, '保存后重新构建索引（约1分钟生效）')),
     el('div', { class: 'ed-panel', style: 'max-width:900px' },
-      el('h3', { class: 'tx-section' }, '经验分类'),
+      el('h3', { class: 'tx-section' }, '经验类型'),
+      experienceTypes, addExperienceTypeBtn,
+      el('h3', { class: 'tx-section' }, '机构分类'),
       catList, addCatBtn,
       el('h3', { class: 'tx-section' }, '验证方式'),
       evidenceList, addEvidBtn,
@@ -1182,7 +1190,7 @@ function simpleStringList(items, onDirty) {
 
 // ── Shell / render ────────────────────────────────────────────────────────────
 
-const CONTENT_SECTIONS = { experience: '选型经验', projects: '项目记录', resources: '资料推荐' };
+const CONTENT_SECTIONS = { experience: '经验分享', projects: '项目记录', resources: '资料推荐' };
 
 function workspaceNav() {
   const sections = Object.entries(CONTENT_SECTIONS).map(([category, label]) =>

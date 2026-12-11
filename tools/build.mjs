@@ -53,6 +53,8 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
   const warn = (file, message) => warnings.push(`${relative(docsRoot, file).split(sep).join('/')}: ${message}`);
   const taxonomy = await readContent(join(contentRoot, 'taxonomy.json'));
   const evidenceIds = new Set((taxonomy.evidence || []).map((item) => item.id));
+  const experienceTypes = new Map((taxonomy.experienceTypes || []).map((item) => [item.id, item]));
+  const defaultExperienceType = taxonomy.experienceTypes?.[0]?.id || 'selection';
   const ids = new Map();
 
   // Range tags: name (case-insensitive) identifies the tag across all entries.
@@ -128,12 +130,15 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
       const { data } = entry;
       if (data.function && !functions.has(data.function)) warn(file, `功能 "${data.function}" 不在「${category.name}」的分类配置中`);
       if (data.evidence && !evidenceIds.has(data.evidence)) warn(file, `验证程度 "${data.evidence}" 未定义`);
+      const experienceType = text(data.experienceType) || defaultExperienceType;
+      if (!experienceTypes.has(experienceType)) warn(file, `经验类型 "${experienceType}" 未定义，已使用 ${defaultExperienceType}`);
       const { tags, values } = readTags(file, data.tags);
       const body = plain(data.body);
       experience.push({
         id: entry.id,
         path: entry.path,
         category: category.id,
+        experienceType: experienceTypes.has(text(data.experienceType)) ? text(data.experienceType) : defaultExperienceType,
         title: text(data.title),
         summary: text(data.summary) || body.slice(0, 90),
         function: text(data.function),

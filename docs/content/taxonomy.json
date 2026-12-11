@@ -172,5 +172,19 @@
     "维护中",
     "可接手",
     "已归档"
+  ],
+  "experienceTypes": [
+    {
+      "id": "selection",
+      "name": "选型经验"
+    },
+    {
+      "id": "pitfall",
+      "name": "踩坑经验"
+    },
+    {
+      "id": "practice",
+      "name": "实操经验"
+    }
   ]
 }

@@ -19,6 +19,8 @@ const hasTag = (tag) => state.tags.some((item) => lower(item) === lower(tag));
 function parse(search) {
   const params = new URLSearchParams(search);
   const cat = findCategory(index, params.get('category'));
+  const typeId = params.get('type') || '';
+  const experienceType = index.taxonomy.experienceTypes?.some((item) => item.id === typeId) ? typeId : '';
   let group = cat?.group || params.get('group') || null;
   if (!group && params.get('direction')) group = findCategory(index, params.get('direction'))?.group || null; // legacy links
   if (group && !index.taxonomy.categories.some((item) => item.group === group)) group = null;
@@ -44,6 +46,7 @@ function parse(search) {
   return {
     category: cat?.id || null,
     group,
+    experienceType,
     q: params.get('q')?.slice(0, 80) || '',
     function: cat?.functions.some((fn) => fn.id === params.get('function')) ? params.get('function') : '',
     evidence: index.taxonomy.evidence.some((item) => item.id === params.get('evidence')) ? params.get('evidence') : '',
@@ -54,6 +57,7 @@ function parse(search) {
 
 function serialize(s) {
   const params = new URLSearchParams();
+  if (s.experienceType) params.set('type', s.experienceType);
   if (s.category) params.set('category', s.category);
   else if (s.group) params.set('group', s.group);
   if (s.function) params.set('function', s.function);
@@ -74,8 +78,11 @@ function commit(push = false) {
 }
 
 // ---------- filtering ----------
-const scoped = () => index.experience.filter((entry) => (state.category ? entry.category === state.category
-  : !state.group || findCategory(index, entry.category)?.group === state.group));
+const scoped = () => index.experience.filter((entry) => {
+  if (state.experienceType && entry.experienceType !== state.experienceType) return false;
+  return state.category ? entry.category === state.category
+    : !state.group || findCategory(index, entry.category)?.group === state.group;
+});
 
 function rangeProblem() {
   for (const [key, range] of Object.entries(state.ranges)) {
@@ -126,6 +133,27 @@ function navigate(next) {
   else update();
 }
 
+function experienceTypeNav() {
+  const types = index.taxonomy.experienceTypes || [];
+  const counts = (id) => index.experience.filter((entry) => entry.experienceType === id).length;
+  const link = (label, id, count) => {
+    const params = id ? `?type=${encodeURIComponent(id)}` : './experience.html';
+    const a = el('a', { href: id ? `./experience.html${params}` : params, 'aria-current': state.experienceType === id || (!id && !state.experienceType) ? 'page' : null },
+      el('span', {}, label), el('span', { class: 'count' }, count));
+    a.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      navigate({ experienceType: id || '', category: null, group: null });
+    });
+    return a;
+  };
+  return el('div', { class: 'filter-group' },
+    el('h2', {}, '经验类型'),
+    el('nav', { class: 'cat-nav', 'aria-label': '经验类型' },
+      link('全部经验', '', index.experience.length),
+      ...types.map((item) => link(item.name, item.id, counts(item.id)))));
+}
+
 function categoryNav() {
   const counts = (predicate) => index.experience.filter(predicate).length;
   const link = (label, target, count, current) => {
@@ -134,7 +162,7 @@ function categoryNav() {
     a.addEventListener('click', (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey) return;
       event.preventDefault();
-      navigate({ category: target.category || null, group: target.group || null });
+      navigate({ category: target.category || null, group: target.group || null, experienceType: state.experienceType });
     });
     return a;
   };
@@ -197,7 +225,7 @@ function buildFilters() {
     clearTimeout(debounce);
     debounce = setTimeout(() => commit(), 160);
   });
-  const parts = [el('div', { class: 'filter-group' }, el('h2', {}, '关键词'), keyword), categoryNav()];
+  const parts = [el('div', { class: 'filter-group' }, el('h2', {}, '关键词'), keyword), experienceTypeNav(), categoryNav()];
   syncers = [];
   if (cat) {
     const fnCounts = (id) => scoped().filter((entry) => entry.function === id).length;
@@ -283,6 +311,8 @@ function activePills() {
     button.addEventListener('click', () => { remove(); commit(); syncRangeInputs(); if (remove.keyword) $('#filter-body input[type=search]').value = ''; });
     pills.push(button);
   };
+  const typeName = index.taxonomy.experienceTypes?.find((item) => item.id === state.experienceType)?.name;
+  if (typeName) pill(typeName, () => { state.experienceType = ''; });
   if (state.q) { const remove = () => { state.q = ''; }; remove.keyword = true; pill(`“${state.q}”`, remove); }
   if (state.function) pill(cat.functions.find((fn) => fn.id === state.function).name, () => { state.function = ''; });
   for (const tag of state.tags) {
@@ -295,7 +325,7 @@ function activePills() {
   if (state.evidence) pill(evidenceName(index, state.evidence), () => { state.evidence = ''; });
   if (pills.length > 1) {
     const clear = el('button', { type: 'button', class: 'clear' }, '清除全部');
-    clear.addEventListener('click', () => { state = { ...state, q: '', function: '', evidence: '', tags: [], ranges: {} }; commit(); buildFilters(); });
+    clear.addEventListener('click', () => { state = { ...state, experienceType: '', q: '', function: '', evidence: '', tags: [], ranges: {} }; commit(); buildFilters(); });
     pills.push(clear);
   }
   return pills;
@@ -303,14 +333,15 @@ function activePills() {
 
 function render() {
   const cat = findCategory(index, state.category);
-  const key = `${state.category}|${state.group}`;
+  const key = `${state.experienceType}|${state.category}|${state.group}`;
   if (key !== scopeKey) { scopeKey = key; buildFilters(); }
   else syncers.forEach((sync) => sync());
 
-  const title = cat ? cat.name : (state.group || '选型经验');
+  const typeName = index.taxonomy.experienceTypes?.find((item) => item.id === state.experienceType)?.name;
+  const title = cat ? cat.name : (state.group || typeName || '经验分享');
   $('#page-title').textContent = title;
-  $('#scope-kicker').lastChild.textContent = cat ? ` 选型经验 · ${cat.group}` : ' 选型经验';
-  document.title = `${title === '选型经验' ? title : `${title} · 选型经验`} · 机你太美`;
+  $('#scope-kicker').lastChild.textContent = cat ? ` 经验分享 · ${cat.group}` : (typeName ? ` 经验分享 · ${typeName}` : ' 经验分享');
+  document.title = `${title === '经验分享' ? title : `${title} · 经验分享`} · 机你太美`;
   $('#write-link').href = cat ? `./editor/#/collections/experience-${cat.id}/new` : './editor/';
 
   const problem = rangeProblem();
@@ -329,15 +360,15 @@ function render() {
     results.replaceChildren(...list.map((entry) => entryRow(index, entry, { words, back, showCategory: !cat })));
     return;
   }
-  const filtered = back !== serialize({ ...state, q: '', function: '', evidence: '', tags: [], ranges: {} });
+  const filtered = back !== serialize({ ...state, experienceType: '', q: '', function: '', evidence: '', tags: [], ranges: {} });
   if (problem) results.replaceChildren(el('div', { class: 'state' }, el('strong', {}, '区间无效'), problem));
   else if (filtered) {
     const reset = el('button', { class: 'btn btn-quiet btn-sm', type: 'button', style: 'margin-top: 16px' }, '清除筛选条件');
-    reset.addEventListener('click', () => { state = { ...state, q: '', function: '', evidence: '', tags: [], ranges: {} }; commit(); buildFilters(); });
+    reset.addEventListener('click', () => { state = { ...state, experienceType: '', q: '', function: '', evidence: '', tags: [], ranges: {} }; commit(); buildFilters(); });
     results.replaceChildren(el('div', { class: 'state' }, el('strong', {}, '没有同时满足这些条件的经验'), '试试放宽区间，或去掉部分标签。', el('br'), reset));
   } else {
     results.replaceChildren(el('div', { class: 'state' }, el('strong', {}, pool.length ? '没有经验' : '这个分类还没有经验'),
-      '你可以写下第一篇。', el('br'), el('a', { class: 'btn btn-sm', href: $('#write-link').href, style: 'margin-top: 16px' }, '写一篇经验')));
+      '你可以写下第一篇。', el('br'), el('a', { class: 'btn btn-sm', href: $('#write-link').href, style: 'margin-top: 16px' }, '写一篇经验分享')));
   }
 }
 
