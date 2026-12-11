@@ -18,11 +18,25 @@ async function request(path, status, { method = 'GET', cookie, data } = {}) {
   if (cookie) headers.Cookie = cookie;
   if (method !== 'GET') headers.Origin = origin;
   if (data) headers['Content-Type'] = 'application/json';
-  const response = await fetch(new URL(path, origin), {
-    method, headers, body: data && JSON.stringify(data), redirect: 'manual', signal: AbortSignal.timeout(15000),
-  });
-  assert.ok([status].flat().includes(response.status), `${method} ${path.split('?')[0]} returned HTTP ${response.status}`);
-  return response;
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(new URL(path, origin), {
+      method, headers, body: data && JSON.stringify(data), redirect: 'manual', signal: AbortSignal.timeout(15000),
+    });
+    if ([429, 502, 503, 504].includes(response.status) && attempt < 4) {
+      const retryAfter = Number(response.headers.get('retry-after'));
+      const delayMs = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(10_000, retryAfter * 1000)
+        : Math.min(6_000, 750 * (attempt + 1) ** 2);
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+      continue;
+    }
+    const expected = [status].flat();
+    if (!expected.includes(response.status)) {
+      const detail = await response.clone().text().catch(() => '');
+      assert.fail(`${method} ${path.split('?')[0]} returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 240)}` : ''}`);
+    }
+    return response;
+  }
 }
 
 function memberCookie(response) {
