@@ -13,7 +13,19 @@ const platformRequire = name => {
   return { getRandomValues: require('node:crypto').getRandomValues };
 };
 const kvStores = new Map();
-class MockDatabase { constructor(name) { if (!kvStores.has(name)) kvStores.set(name, new Map()); this.map = kvStores.get(name); } get(key) { return this.map.get(key) ?? null; } set(key, value) { this.map.set(key, value); } delete(key) { this.map.delete(key); } listKeys() { return [...this.map.keys()]; } }
+class MockDatabase {
+  constructor(name) {
+    if (!kvStores.has(name)) kvStores.set(name, new Map());
+    this.map = kvStores.get(name);
+  }
+  get(key) { return this.map.get(key) ?? null; }
+  set(key, value) { this.map.set(key, value); }
+  delete(key) { this.map.delete(key); }
+  listKeys() { return [...this.map.keys()]; }
+  getArray(key) { return [...(this.map.get(key) || [])]; }
+  push(key, value) { this.map.set(key, [...this.getArray(key), value]); }
+}
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 const secret = 'retiehe-local-test-secret-0123456789';
 const env = { ...process.env, SESSION_SECRET: secret, PUBLIC_URL: 'https://robotics.example.org', OAUTH_CLIENT_ID: 'client-test',
@@ -47,7 +59,7 @@ async function signingFns() {
 test('build emits syntax-valid standalone endpoints, vendors Vditor and removes public article files', async () => {
   const all = await files(out);
   const endpoints = all.filter(p => p.endsWith('.node.js'));
-  assert.equal(endpoints.length, 17);
+  assert.equal(endpoints.length, 20);
   for (const endpoint of endpoints) {
     const check = spawnSync(process.execPath, ['--check', endpoint], { encoding: 'utf8' });
     assert.equal(check.status, 0, `${endpoint}: ${check.stderr}`);
@@ -61,6 +73,7 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
   assert.match(adminBundle, /application\/javascript/);
   assert.match(adminBundle, /document\.write/);
   assert.match(adminBundle, /__rfnAdminBoot/);
+  assert.match(adminBundle, /admin\/submissions\.node\.js/);
   const bundle = await readFile(join(out, 'content.node.js'), 'utf8');
   assert.match(bundle, /oauth-test-secret/);
   assert.doesNotMatch(bundle, /sourceMappingURL/); // standalone bundle, no imported site tree
@@ -88,6 +101,80 @@ test('admin dashboard snapshot endpoint is admin-only and serves the CI snapshot
   const data = JSON.parse(authorized.body);
   assert.equal(data.commits[0].commit.message, 'snapshot commit');
   assert.equal(data.workflow_runs[0].name, 'Deploy');
+});
+
+test('review endpoints enforce owner boundaries and publish only through the docs/content GitHub Contents API', async () => {
+  kvStores.clear();
+  const signer = await signingFns();
+  const member = await signer.signToken({ gh: 'TeamTwo', n: '队员乙', aud: '__Host-fn_session', e: Date.now() + 60_000 }, secret);
+  const admin = await signer.signToken({ gh: 'AdminOne', aud: '__Host-fn_admin', e: Date.now() + 60_000 }, secret);
+  const read = await readFile(join(out, 'editor/read.node.js'), 'utf8');
+  const denied = createResponse();
+  await runRoute(read, { method: 'GET', query: { path: 'content/experience/mechanical/E-01.json' }, cookies: { '__Host-fn_session': member }, headers: {} }, denied);
+  assert.equal(denied.statusCode, 403);
+
+  const submit = await readFile(join(out, 'editor/submissions.node.js'), 'utf8');
+  const articlePath = 'content/resources/test-review-teamtwo.json';
+  const content = JSON.stringify({ title: 'Review integration test', url: 'https://example.org', body: '# Full body', tags: [] });
+  const created = createResponse();
+  await runRoute(submit, { method: 'POST', body: { path: articlePath, content, baseSha: '' }, cookies: { '__Host-fn_session': member }, headers: { origin: env.PUBLIC_URL } }, created);
+  assert.equal(created.statusCode, 201, created.body);
+  const id = JSON.parse(created.body).id;
+  assert.equal(id.length, 24);
+  const queue = createResponse();
+  const review = await readFile(join(out, 'admin/submissions.node.js'), 'utf8');
+  await runRoute(review, { method: 'GET', query: {}, cookies: { '__Host-fn_admin': admin }, headers: {} }, queue);
+  assert.equal(JSON.parse(queue.body).submissions[0].id, id);
+  assert.equal(Object.hasOwn(JSON.parse(queue.body).submissions[0], 'content'), false);
+
+  const encoded = Buffer.from(content).toString('base64');
+  let publishedSha = '';
+  let putPath = '';
+  const fetchGithub = async (url, options = {}) => {
+    url = String(url);
+    if (url.endsWith('/user')) return { ok: true, status: 200, json: async () => ({ login: 'AdminOne' }) };
+    if (url.includes(`/contents/docs/${articlePath}?`)) return publishedSha
+      ? { ok: true, status: 200, json: async () => ({ sha: publishedSha, content: encoded }) }
+      : { ok: false, status: 404, json: async () => ({}) };
+    if (url.endsWith(`/contents/docs/${articlePath}`) && options.method === 'PUT') {
+      putPath = url;
+      assert.equal(JSON.parse(options.body).branch, 'feature/retiehe-compatible');
+      publishedSha = 'blob-sha-after-publish';
+      return { ok: true, status: 201, json: async () => ({ content: { sha: publishedSha } }) };
+    }
+    throw new Error(`Unexpected GitHub request: ${url}`);
+  };
+  const approved = createResponse();
+  await runRoute(review, { method: 'PATCH', query: { id }, body: { status: 'approved', token: 'githubapitesttoken0123456789' }, cookies: { '__Host-fn_admin': admin }, headers: { origin: env.PUBLIC_URL } }, approved, { fetch: fetchGithub });
+  assert.equal(approved.statusCode, 200, approved.body);
+  assert.equal(putPath, `https://api.github.com/repos/ReverieAurora/Experience/contents/docs/${articlePath}`);
+  const duplicate = createResponse();
+  await runRoute(review, { method: 'PATCH', query: { id }, body: { status: 'approved', token: 'githubapitesttoken0123456789' }, cookies: { '__Host-fn_admin': admin }, headers: { origin: env.PUBLIC_URL } }, duplicate, { fetch: fetchGithub });
+  assert.equal(duplicate.statusCode, 200);
+  assert.equal(JSON.parse(duplicate.body).submission.publishedSha, publishedSha);
+
+  const raceArticle = createResponse();
+  await runRoute(submit, { method: 'POST', body: { path: 'content/resources/test-review-race.json', content, baseSha: '' }, cookies: { '__Host-fn_session': member }, headers: { origin: env.PUBLIC_URL } }, raceArticle);
+  const raceId = JSON.parse(raceArticle.body).id;
+  let releaseGithubUser;
+  let signalGithubUser;
+  const githubUserEntered = new Promise(resolve => { signalGithubUser = resolve; });
+  const waitForGithubUser = new Promise(resolve => { releaseGithubUser = resolve; });
+  const raceFetch = async (url) => {
+    if (String(url).endsWith('/user')) { signalGithubUser(); await waitForGithubUser; return { ok: true, status: 200, json: async () => ({ login: 'AdminOne' }) }; }
+    if (String(url).includes('/contents/docs/content/resources/test-review-race.json?')) return { ok: false, status: 404, json: async () => ({}) };
+    throw new Error(`Unexpected race request: ${url}`);
+  };
+  const racingApprove = createResponse();
+  const approvePromise = runRoute(review, { method: 'PATCH', query: { id: raceId }, body: { status: 'approved', token: 'githubapitesttoken0123456789' }, cookies: { '__Host-fn_admin': admin }, headers: { origin: env.PUBLIC_URL } }, racingApprove, { fetch: raceFetch });
+  await githubUserEntered;
+  const racingReject = createResponse();
+  await runRoute(review, { method: 'PATCH', query: { id: raceId }, body: { status: 'rejected', note: '并发审核测试：驳回优先' }, cookies: { '__Host-fn_admin': admin }, headers: { origin: env.PUBLIC_URL } }, racingReject);
+  assert.equal(racingReject.statusCode, 200);
+  releaseGithubUser();
+  await approvePromise;
+  assert.equal(racingApprove.statusCode, 409);
+  assert.equal(JSON.parse(racingReject.body).submission.status, 'rejected');
 });
 
 test('password login verifies the browser session before navigating to first-password setup', async () => {
@@ -219,6 +306,7 @@ test('KV password accounts: create, login, signed session, status revocation and
   const createdData = JSON.parse(created.body);
   assert.equal(createdData.user.username, 'member.one');
   assert.equal('passwordHash' in createdData.user, false);
+  assert.equal('ownerId' in createdData.user, false);
   const tooLong = createResponse();
   await runRoute(adminRoute, { method: 'POST', body: { username: 'Too.Long', password: 'x'.repeat(129) }, query: {}, cookies: adminCookies, headers: { origin: env.PUBLIC_URL } }, tooLong);
   assert.equal(tooLong.statusCode, 400);

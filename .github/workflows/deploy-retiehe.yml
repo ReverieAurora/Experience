@@ -22,7 +22,7 @@ jobs:
       - name: Install build dependencies
         run: npm ci
       - name: Test Retiehe build and OAuth handlers locally
-        run: node --test tools/test-retiehe.mjs
+        run: npm run test:retiehe
       - name: Fetch admin dashboard snapshot
         env:
           GITHUB_TOKEN: ${{ github.token }}

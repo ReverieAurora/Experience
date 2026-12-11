@@ -119,6 +119,14 @@
       <p class="panel-desc account-footnote">此处仅管理账号密码登录。GitHub 管理员权限仍由仓库的管理员名单控制；停用或重置密码会使对应账号的现有会话失效。</p>
     </section>
 
+    <section class="panel review-panel" aria-labelledby="reviews-title">
+      <div class="panel-head">
+        <h2 id="reviews-title">待审核文章 <span class="count" id="review-count">0</span></h2>
+        <button class="btn btn-quiet btn-sm" type="button" id="reviews-refresh" aria-label="刷新待审核文章">刷新</button>
+      </div>
+      <div id="reviews-list"><span class="panel-loading"><span class="loading-spinner" aria-hidden="true"></span>读取待审核文章…</span></div>
+    </section>
+
     <section class="console-grid console-grid-single">
       <div class="panel" id="status-panel">
         <h2>内容同步</h2>

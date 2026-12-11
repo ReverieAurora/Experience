@@ -7,7 +7,7 @@
     "build": "node tools/build.mjs",
     "build:retiehe": "node tools/build-retiehe.mjs",
     "preview": "node tools/serve.mjs",
-    "test:retiehe": "node --test tools/test-retiehe.mjs"
+    "test:retiehe": "node --test tools/test-retiehe.mjs && node tools/test-review-preview.mjs"
   },
   "engines": {
     "node": ">=20"

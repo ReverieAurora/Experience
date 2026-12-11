@@ -1,0 +1,47 @@
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+const child = spawn(process.execPath, ['tools/serve.mjs', '0'], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'inherit'] });
+let output = '';
+const origin = await new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('preview server did not start')), 10000);
+  child.stdout.on('data', chunk => {
+    output += chunk;
+    const match = output.match(/本地预览：http:\/\/127\.0\.0\.1:(\d+)/);
+    if (match) { clearTimeout(timer); resolve(`http://127.0.0.1:${match[1]}`); }
+  });
+  child.once('exit', code => reject(new Error(`preview exited ${code}`)));
+});
+async function request(path, data, method = 'POST') {
+  const response = await fetch(origin + path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  return [response.status, await response.json()];
+}
+try {
+  assert.equal((await request('/auth/login.node.js', { username: 'preview-member', password: 'preview-only' }))[0], 200);
+  const article = { title: '本地审核流程验证', summary: 'preview', url: 'https://example.org', area: 'test', kind: 'guide', publisher: 'test', body: '# 正文', tags: [] };
+  const [queuedStatus, queued] = await request('/editor/submissions.node.js', { path: 'content/resources/local-review-flow.json', content: JSON.stringify(article), baseSha: '' });
+  assert.equal(queuedStatus, 201, JSON.stringify(queued));
+  const ownPending = await (await fetch(origin + '/editor/submissions.node.js')).json();
+  assert.equal(ownPending.submissions[0].status, 'pending');
+  const pendingArticle = await fetch(origin + '/content.node.js?path=content/resources/local-review-flow.json');
+  assert.equal(pendingArticle.status, 404, 'pending articles are not published');
+  assert.equal((await request('/auth/login.node.js', { username: 'local-test', password: 'preview-only' }))[0], 200);
+  const queue = await (await fetch(origin + '/admin/submissions.node.js')).json();
+  assert.ok(queue.submissions.some(item => item.id === queued.id));
+  const [approvedStatus, approved] = await request(`/admin/submissions.node.js?id=${queued.id}`, { status: 'approved', token: 'local_preview_publish' }, 'PATCH');
+  assert.equal(approvedStatus, 200, JSON.stringify(approved));
+  assert.equal(approved.submission.status, 'approved');
+  const index = await (await fetch(origin + '/data/index.node.js')).json();
+  assert.ok(index.resources.some(item => item.path === 'content/resources/local-review-flow.json'));
+  assert.equal((await fetch(origin + '/content.node.js?path=content/resources/local-review-flow.json')).status, 200);
+  assert.equal((await request(`/admin/submissions.node.js?id=${queued.id}`, { status: 'approved' }, 'PATCH'))[0], 200, 'approve retry is idempotent');
+  await request('/auth/login.node.js', { username: 'preview-member', password: 'preview-only' });
+  const [, second] = await request('/editor/submissions.node.js', { path: 'content/resources/local-review-rejected.json', content: JSON.stringify({ ...article, title: '驳回测试稿' }), baseSha: '' });
+  await request('/auth/login.node.js', { username: 'local-test', password: 'preview-only' });
+  const [rejectStatus, rejected] = await request(`/admin/submissions.node.js?id=${second.id}`, { status: 'rejected', note: '请补充资料来源。' }, 'PATCH');
+  assert.equal(rejectStatus, 200, JSON.stringify(rejected));
+  await request('/auth/login.node.js', { username: 'preview-member', password: 'preview-only' });
+  const ownRejected = await (await fetch(origin + `/editor/submissions.node.js?id=${second.id}`)).json();
+  assert.equal(ownRejected.submission.status, 'rejected');
+  assert.equal(ownRejected.submission.reviewNote, '请补充资料来源。');
+  console.log('Local preview end-to-end passed: queue, unpublished draft, approval publication, idempotent retry, rejection reason.');
+} finally { child.kill(); }

@@ -1,6 +1,7 @@
 import { $, el, loadSite } from '../assets/js/core.js';
 import { initShell } from '../assets/js/shell.js';
 import { initAccounts } from './accounts.js';
+import { initReviews } from './reviews.js';
 
 window.__rfnAdminBoot?.started();
 initShell('admin');
@@ -179,6 +180,7 @@ async function loadTaxonomy() {
       loadCommits(),
       loadDeploy(),
       initAccounts(),
+      initReviews({ localPreview: siteData.localPreview === true }),
     ]);
   } catch (error) {
     if (error.message) $('#admin-who').textContent = `错误：${error.message}`;

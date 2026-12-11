@@ -1,7 +1,7 @@
 // Local preview server. Zero dependencies.
 // Usage: node tools/serve.mjs [port]
 // Only listens on loopback. Preview edits live in memory until the process exits.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, relative, sep } from 'node:path';
@@ -23,6 +23,7 @@ const edits = new Map();
 let user = { username: 'local-test', name: '本地预览' };
 let admin = { login: user.username };
 const previewAccounts = new Map();
+const previewSubmissions = new Map();
 const shaOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const sendJson = (response, data, status = 200) => response.writeHead(status, {
   'content-type': types['.json'], 'cache-control': 'no-store',
@@ -97,7 +98,7 @@ createServer(async (request, response) => {
       const isPresetAdmin = username === 'local-test' && password === 'preview-only';
       const imported = previewAccounts.get(username);
       if (!username || !(isPresetMember || isPresetAdmin || (imported && imported.passwordHash === previewHash(password) && !imported.disabled))) return sendJson(response, { error: '本地预览：账号或密码不正确。' }, 401);
-      user = { username, name: imported?.name || (isPresetAdmin ? '本地管理员' : '本地预览队员'), ...(imported || isPresetMember ? { method: 'password' } : {}), mustChangePassword: Boolean(imported?.mustChangePassword) };
+      user = { username, name: imported?.name || (isPresetAdmin ? '本地管理员' : '本地预览队员'), ...(imported || isPresetMember || isPresetAdmin ? { method: 'password' } : {}), mustChangePassword: Boolean(imported?.mustChangePassword), ownerId: imported?.ownerId || `preset:${username}` };
       admin = isPresetAdmin ? { login: 'local-test' } : null;
       const next = String(body.next || '/');
       return sendJson(response, { ok: true, next: imported?.mustChangePassword ? `/account/password.html?next=${encodeURIComponent(next)}` : next });
@@ -119,7 +120,7 @@ createServer(async (request, response) => {
         if (!/^[a-z0-9][a-z0-9_.-]{1,31}$/.test(username)) return sendJson(response, { error: '用户名格式不正确。' }, 400);
         if (previewAccounts.has(username)) return sendJson(response, { error: '账号已存在。' }, 409);
         const password = body.password || previewPassword();
-        const row = { username, name: String(body.name || ''), note: String(body.note || ''), disabled: false, mustChangePassword: true, version: 1, createdAt: new Date().toISOString(), lastLoginAt: null };
+        const row = { username, name: String(body.name || ''), note: String(body.note || ''), ownerId: randomUUID(), disabled: false, mustChangePassword: true, version: 1, createdAt: new Date().toISOString(), lastLoginAt: null };
         previewAccounts.set(username, { ...row, passwordHash: previewHash(password) });
         return sendJson(response, { user: row, password: body.password ? null : password }, 201);
       }
@@ -129,7 +130,7 @@ createServer(async (request, response) => {
         const names = new Set();
         for (const row of rows) { const name = (row[0] || '').toLowerCase(); if (!/^[a-z0-9][a-z0-9_.-]{1,31}$/.test(name) || names.has(name) || previewAccounts.has(name)) return sendJson(response, { error: `账号 ${name || '（空）'} 格式错误或已存在。` }, 409); names.add(name); }
         const created = [], credentials = [];
-        for (const row of rows) { const [raw, display = '', note = '', given = ''] = row, username = raw.toLowerCase(), password = given || previewPassword(); const entry = { username, name: display, note, disabled: false, mustChangePassword: true, version: 1, createdAt: new Date().toISOString(), lastLoginAt: null }; previewAccounts.set(username, { ...entry, passwordHash: previewHash(password) }); created.push(entry); if (!given) credentials.push({ username, password }); }
+        for (const row of rows) { const [raw, display = '', note = '', given = ''] = row, username = raw.toLowerCase(), password = given || previewPassword(); const entry = { username, name: display, note, ownerId: randomUUID(), disabled: false, mustChangePassword: true, version: 1, createdAt: new Date().toISOString(), lastLoginAt: null }; previewAccounts.set(username, { ...entry, passwordHash: previewHash(password) }); created.push(entry); if (!given) credentials.push({ username, password }); }
         return sendJson(response, { users: created, credentials });
       }
       if (path === 'api/admin/users/manage.node.js') {
@@ -142,6 +143,92 @@ createServer(async (request, response) => {
     }
     if (['site.node.js', 'api/site'].includes(path)) return sendJson(response, { ...site, user, admin, oauth: true, platform: '本地预览', localPreview: true });
     if (['auth/me.node.js', 'api/auth/me'].includes(path)) return sendJson(response, { user, admin });
+    if (path === 'editor/read.node.js') {
+      if (!user) return sendJson(response, { error: '请先登录队员账号。' }, 401);
+      const key = String(url.searchParams.get('path') || '');
+      if (!/^content\/(?:experience\/[a-z0-9_-]+\/[a-z0-9_.-]+\.json|projects\/[a-z0-9_.-]+\.json|resources\/[a-z0-9_.-]+\.json)$/i.test(key)) return sendJson(response, { error: '文章路径不合法。' }, 400);
+      const bytes = edits.has(key) ? edits.get(key) : await readFile(join(docsRoot, key)).catch(() => null);
+      if (!bytes) return sendJson(response, { error: '文章不存在。' }, 404);
+      const entry = JSON.parse(bytes.toString('utf8'));
+      const owner = user.method === 'password' ? `account:${user.username}:${user.ownerId}` : `github:${user.username}`;
+      if (!admin && entry.memberOwner !== owner) return sendJson(response, { error: '只能修改自己发布的文章。' }, 403);
+      const sha = createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes])).digest('hex');
+      return sendJson(response, { entry, sha });
+    }
+    if (path === 'editor/submissions.node.js') {
+      if (!user) return sendJson(response, { error: '请先登录队员账号。' }, 401);
+      const owner = user.method === 'password' ? `account:${user.username}:${user.ownerId}` : `github:${user.username}`;
+      if (request.method === 'GET') {
+        const rows = [...previewSubmissions.values()].filter(item => item.owner === owner).sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+        if (url.searchParams.has('id')) {
+          const item = previewSubmissions.get(url.searchParams.get('id'));
+          if (!item || item.owner !== owner) return sendJson(response, { error: '稿件不存在。' }, 404);
+          return sendJson(response, { submission: item });
+        }
+        const ownedPaths = [];
+        const contentDirs = ['content/experience', 'content/projects', 'content/resources'];
+        const contentFiles = new Set((await Promise.all(contentDirs.map(dir => listJson(join(docsRoot, dir))))).flat());
+        for (const rel of edits.keys()) {
+          if (contentDirs.some(dir => rel.startsWith(dir + '/')) && rel.endsWith('.json')) contentFiles.add(join(docsRoot, rel));
+        }
+        for (const key of contentFiles) {
+          const rel = relative(docsRoot, key).split(sep).join('/');
+          const bytes = edits.has(rel) ? edits.get(rel) : await readFile(key).catch(() => null);
+          if (bytes && JSON.parse(bytes.toString('utf8')).memberOwner === owner) ownedPaths.push(rel);
+        }
+        return sendJson(response, { submissions: rows.map(({ content, owner, ...item }) => item), ownedPaths });
+      }
+      if (request.method !== 'POST') return sendJson(response, { error: '不支持的方法。' }, 405);
+      const body = await readJson(request), key = String(body.path || '');
+      if (!/^content\/(?:experience\/[a-z0-9_-]+\/[a-z0-9_.-]+\.json|projects\/[a-z0-9_.-]+\.json|resources\/[a-z0-9_.-]+\.json)$/i.test(key)) return sendJson(response, { error: '文章路径不合法。' }, 400);
+      const base = edits.has(key) ? edits.get(key) : await readFile(join(docsRoot, key)).catch(() => null);
+      const baseEntry = base ? JSON.parse(base.toString('utf8')) : null;
+      if (baseEntry && (!admin && baseEntry.memberOwner !== owner)) return sendJson(response, { error: '只能修改自己发布的文章。' }, 403);
+      const currentSha = base ? createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${base.length}\0`), base])).digest('hex') : '';
+      if ((body.baseSha || '') !== currentSha) return sendJson(response, { error: '文章版本已变化，请刷新后重试。' }, 409);
+      let entry;
+      try { entry = JSON.parse(body.content); } catch { return sendJson(response, { error: '文章 JSON 格式不正确。' }, 400); }
+      if (!entry?.title?.trim()) return sendJson(response, { error: '请填写文章标题。' }, 400);
+      for (const key of ['pinned', 'sample']) { if (baseEntry && Object.hasOwn(baseEntry,key)) entry[key]=baseEntry[key]; else delete entry[key]; }
+      if (!admin) { entry.memberOwner = owner; entry.author = baseEntry?.author || user.name || user.username; }
+      const existing = [...previewSubmissions.values()].find(item => item.status === 'pending' && item.path === key);
+      if (existing) return sendJson(response, { error: '这篇文章已有稿件正在审核。' }, 409);
+      const id = randomUUID(), item = { id, status: 'pending', username: user.username, author: entry.author || user.name,
+        owner, path: key, content: JSON.stringify(entry, null, 2), baseSha: currentSha,
+        title: entry.title.slice(0,160), summary: String(entry.summary || '').slice(0,500), createdAt: new Date().toISOString() };
+      previewSubmissions.set(id, item);
+      return sendJson(response, { id, status: 'pending' }, 201);
+    }
+    if (path === 'admin/submissions.node.js') {
+      if (!admin) return sendJson(response, { error: '请先用管理员账号登录。' }, 401);
+      if (request.method === 'GET') {
+        const id = url.searchParams.get('id');
+        if (id) {
+          const item = previewSubmissions.get(id);
+          return item ? sendJson(response, { submission: item }) : sendJson(response, { error: '稿件不存在。' }, 404);
+        }
+        return sendJson(response, { submissions: [...previewSubmissions.values()].filter(item => ['pending','publishing'].includes(item.status)).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(({content,owner,...item})=>item) });
+      }
+      if (request.method === 'PATCH') {
+        const body = await readJson(request), id = String(url.searchParams.get('id') || ''), item = previewSubmissions.get(id);
+        if (!item) return sendJson(response, { error: '审核记录不存在。' }, 404);
+        if (body.status === 'approved' && ['pending','publishing'].includes(item.status)) {
+          let entry;
+          try { entry = JSON.parse(item.content); } catch { return sendJson(response, { error: '稿件格式不正确。' }, 400); }
+          const base = edits.has(item.path) ? edits.get(item.path) : await readFile(join(docsRoot, item.path)).catch(() => null);
+          const sha = base ? createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${base.length}\0`), base])).digest('hex') : '';
+          if (sha !== item.baseSha) { item.status='conflict'; item.reviewNote='文章当前版本已变化，请队员重新提交。'; item.reviewedAt=new Date().toISOString(); return sendJson(response,{submission:{id,status:item.status,reviewNote:item.reviewNote}}); }
+          const bytes = Buffer.from(item.content, 'utf8');
+          edits.set(item.path, bytes);
+          item.status = 'approved'; item.publishedSha = createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes])).digest('hex');
+        } else if (body.status === 'rejected' && item.status === 'pending' && String(body.note || '').trim()) {
+          item.status = 'rejected'; item.reviewNote = String(body.note).trim().slice(0,500);
+        } else if (item.status !== body.status) return sendJson(response, { error: '审核状态已变化。' }, 409);
+        item.reviewedAt ||= new Date().toISOString(); item.reviewer = admin.login;
+        return sendJson(response, { submission: { id, status: item.status, reviewNote:item.reviewNote } });
+      }
+      return sendJson(response, { error: '不支持的方法。' }, 405);
+    }
     if (['content.node.js', 'api/content'].includes(path)) {
       const key = url.searchParams.get('path') || '';
       if (!/^content\/(?:experience\/[a-z0-9_-]+\/[\w-]+\.json|projects\/[\w-]+\.json|resources\/[\w-]+\.json)$/i.test(key)) return sendJson(response, { error: 'Not found' }, 404);

@@ -10,6 +10,8 @@ let _token = '';
 let _repo = '';
 let _branch = 'main';
 let localPreview = false;
+let editorIsAdmin = false;
+let editorUser = null;
 const repoOrigin = () => localPreview ? '/api/preview/repo' : GH;
 const fileRoute = (path) => `/repos/${_repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
 
@@ -56,14 +58,6 @@ async function ghDeleteFile(repoPath, sha, message) {
   if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.message || `GitHub ${r.status}`); }
 }
 
-async function ghTree() {
-  const data = await ghGet(`/repos/${_repo}/git/trees/${_branch}?recursive=1`);
-  return data.tree.filter((n) => n.type === 'blob');
-}
-
-// ── OAuth token ─────────────────────────────────────────────────────────────
-
-const TOKEN_KEY = 'rfn.gh_token';
 function loadToken() { try { _token = sessionStorage.getItem(TOKEN_KEY) || ''; } catch { _token = ''; } }
 function saveToken(t) { _token = t; try { sessionStorage.setItem(TOKEN_KEY, t); } catch {} }
 function clearToken() { _token = ''; try { sessionStorage.removeItem(TOKEN_KEY); } catch {} }
@@ -97,20 +91,23 @@ async function ensureToken() {
 // ── State ───────────────────────────────────────────────────────────────────
 
 let state = {
-  view: 'list',      // 'list' | 'edit' | 'settings'
+  view: 'list',
+  submissions: [],
+  ownedPaths: new Set(),
   category: 'experience',
   taxonomy: null,
   files: [],
   entry: null,
   filePath: null,
   fileSha: null,
+  isNew: false,
   dirty: false,
 };
 
 function navigate(patch) {
   if (state.saving) return;
   destroyVditor();
-  Object.assign(state, { dirty: false }, patch);
+  Object.assign(state, { dirty: false, submitted: false, readonly: false, returnView: 'list' }, patch);
   render();
 }
 
@@ -118,7 +115,7 @@ function navigate(patch) {
 
 function newId() {
   const d = new Date();
-  const r = Math.random().toString(36).slice(2, 6);
+  const r = Array.from(crypto.getRandomValues(new Uint32Array(2)), value => value.toString(36).padStart(7, '0')).join('').slice(0, 10);
   return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${r}`;
 }
 
@@ -156,7 +153,7 @@ function destroyVditor() {
   if (_vditor) { try { _vditor.destroy(); } catch {} _vditor = null; }
 }
 
-async function mountVditor(container, fallback, reportError, onChange) {
+async function mountVditor(container, fallback, reportError, onChange, allowUpload = true) {
   const BASE = '/editor/vendor/vditor';
   if (!document.getElementById('vditor-css')) {
     const lk = document.createElement('link');
@@ -188,8 +185,8 @@ async function mountVditor(container, fallback, reportError, onChange) {
     preview: { actions: ['desktop', 'tablet', 'mobile'], theme: { current: isNight() ? 'dark' : 'light' } },
     toolbar: ['headings', 'bold', 'italic', 'strike', '|',
               'code', 'inline-code', '|', 'table', 'link', '|',
-              'upload', '|', 'edit-mode', 'fullscreen'],
-    upload: {
+              ...(allowUpload ? ['upload', '|'] : []), 'edit-mode', 'fullscreen'],
+    upload: allowUpload ? {
       handler: async (files) => {
         const errors = [];
         for (const file of files) {
@@ -202,7 +199,7 @@ async function mountVditor(container, fallback, reportError, onChange) {
         }
         if (errors.length) return errors.join('\n');
       },
-    },
+    } : {},
     input(value) { if (ready && container.isConnected) onChange(value); },
     after() {
       clearTimeout(timer);
@@ -242,20 +239,74 @@ function tagsEditor(tags, onChange, { allowRange = false } = {}) {
 
   const wrap = el('div', { class: 'ed-tag-wrap' });
 
+  let draggedIndex = null;
+  let dropTarget;
+  function clearDropTarget() {
+    dropTarget?.removeAttribute('data-tag-drop');
+    dropTarget = null;
+  }
+
+  function enableReordering(chip, handle, index) {
+    handle.addEventListener('dragstart', (event) => {
+      draggedIndex = index;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', items[index].name);
+      chip.classList.add('is-dragging');
+    });
+    handle.addEventListener('dragend', () => {
+      draggedIndex = null;
+      clearDropTarget();
+      chip.classList.remove('is-dragging');
+    });
+    const side = (event) => {
+      const rect = chip.getBoundingClientRect();
+      return event.clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+    };
+    chip.addEventListener('dragover', (event) => {
+      if (draggedIndex === null || draggedIndex === index) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      if (dropTarget !== chip) clearDropTarget();
+      dropTarget = chip;
+      chip.dataset.tagDrop = side(event);
+    });
+    chip.addEventListener('dragleave', (event) => {
+      if (dropTarget === chip && !chip.contains(event.relatedTarget)) clearDropTarget();
+    });
+    chip.addEventListener('drop', (event) => {
+      if (draggedIndex === null || draggedIndex === index) return;
+      event.preventDefault();
+      const from = draggedIndex;
+      const target = index + (side(event) === 'after' ? 1 : 0);
+      const to = target > from ? target - 1 : target;
+      draggedIndex = null;
+      clearDropTarget();
+      if (from === to) return;
+      const [moved] = items.splice(from, 1);
+      items.splice(to, 0, moved);
+      commit();
+      rebuild();
+    });
+  }
+
   function rebuild() {
     const chips = items.map((tag, i) => {
       const rm = el('button', { type: 'button', class: 'ed-tag-rm', 'aria-label': '\u5220\u9664\u6807\u7b7e ' + tag.name }, '\u00d7');
       rm.addEventListener('click', () => { items.splice(i, 1); commit(); rebuild(); });
 
+      const handle = el('span', { class: 'ed-tag-name', draggable: items.length > 1 ? 'true' : 'false', title: '拖动调整标签顺序' }, tag.name);
       if (tag.type === 'range') {
         const valIn = el('input', { type: 'number', class: 'ed-tag-val', placeholder: '\u503c', value: tag.value ?? '', 'aria-label': '\u6570\u503c' });
         valIn.addEventListener('input', () => { tag.value = valIn.value === '' ? null : Number(valIn.value); commit(); });
         const unitIn = el('input', { class: 'ed-tag-unit', placeholder: '\u5355\u4f4d', value: tag.unit || '', 'aria-label': '\u5355\u4f4d' });
         unitIn.addEventListener('input', () => { tag.unit = unitIn.value; commit(); });
-        return el('span', { class: 'ed-tag range' }, el('span', { class: 'ed-tag-name' }, tag.name), valIn, unitIn, rm);
+        const chip = el('span', { class: 'ed-tag range' }, handle, valIn, unitIn, rm);
+        enableReordering(chip, handle, i);
+        return chip;
       }
 
-      const chip = el('span', { class: 'ed-tag' }, el('span', { class: 'ed-tag-name' }, tag.name), rm);
+      const chip = el('span', { class: 'ed-tag' }, handle, rm);
+      enableReordering(chip, handle, i);
       if (allowRange) {
         const upgrade = el('button', { type: 'button', class: 'ed-tag-upgrade', title: '\u8f6c\u4e3a\u6570\u503c\u6807\u7b7e' }, '#');
         upgrade.addEventListener('click', () => { tag.type = 'range'; tag.value = null; tag.unit = ''; commit(); rebuild(); });
@@ -331,33 +382,85 @@ function linksEditor(links, onChange) {
 
 // Load list metadata from the built index (fast, no per-file GitHub reads).
 // state.index mirrors /data/index.json: { experience: [], projects: [], resources: [] }
-async function loadIndexMeta() {
-  const res = await fetch('/data/index.node.js', { cache: 'no-cache' });
-  if (!res.ok) throw new Error(`\u7d22\u5f15\u8bfb\u53d6\u5931\u8d25 (HTTP ${res.status})`);
-  const index = await res.json();
-  state.index = index;
-  // Derive file paths from index entries (id + path)
-  const files = new Set();
-  for (const section of ['experience', 'projects', 'resources']) {
-    for (const item of index[section] || []) {
-      if (item.path) files.add('docs/' + item.path);
-    }
+async function fetchSubmissions(options = {}, id = '') {
+  const query = id ? `?id=${encodeURIComponent(id)}` : '';
+  const response = await fetch('/editor/submissions.node.js' + query, {
+    credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000), ...options,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+
+async function loadSubmissions() {
+  const { submissions, ownedPaths } = await fetchSubmissions();
+  state.submissions = submissions;
+  state.ownedPaths = new Set(ownedPaths);
+}
+
+function viewSubmissions() {
+  const panel = el('div', {});
+  const refresh = el('button', { class: 'btn btn-sm btn-quiet', type: 'button' }, '刷新');
+  const list = el('div', { class: 'ed-list' });
+  const labels = { pending: '待审核', publishing: '发布中', approved: '已批准', rejected: '已驳回', conflict: '版本冲突' };
+  async function refreshList() {
+    refresh.disabled = true;
+    list.textContent = '正在读取稿件…';
+    try {
+      await loadSubmissions();
+      const rows = state.submissions.map(item => {
+        const status = el('p', {}, `${labels[item.status] || item.status} · ${item.createdAt.slice(0, 10)}`);
+        const open = el('button', { type: 'button', class: 'btn btn-sm btn-quiet' },
+          item.status === 'rejected' || item.status === 'conflict' ? '打开并修改' : '查看稿件');
+        open.addEventListener('click', async () => {
+          open.disabled = true;
+          try {
+            const { submission } = await fetchSubmissions({}, item.id);
+            if (!open.isConnected) return;
+            const path = 'docs/' + item.path;
+            const entry = JSON.parse(submission.content);
+            const editable = ['rejected', 'conflict'].includes(submission.status);
+            let sha = item.baseSha;
+            let targetPath = path;
+            if (editable) {
+              const response = await fetch(`/editor/read.node.js?path=${encodeURIComponent(item.path)}`, { cache: 'no-store' });
+              const data = await response.json().catch(() => ({}));
+              if (response.ok) {
+                if (sha !== data.sha && !confirm('这份稿件基于旧版本。是否载入稿件，并在核对新版本后重新提交？')) return;
+                sha = data.sha;
+              } else if (response.status === 403 && !sha) {
+                const id = newId();
+                targetPath = item.path.startsWith('content/experience/')
+                  ? `docs/content/experience/${item.path.split('/')[2]}/${id}.json`
+                  : `docs/${item.path.split('/').slice(0, -1).join('/')}/${id}.json`;
+                sha = '';
+              } else if (response.status !== 404) throw new Error(data.error || `HTTP ${response.status}`);
+            }
+            if (open.isConnected) navigate({ view: 'edit', filePath: targetPath, fileSha: sha, isNew: !sha, entry,
+              _tpl: null, readonly: !editable, dirty: editable, returnView: 'submissions' });
+          } catch (error) { status.textContent = `稿件读取失败：${error.message}`; }
+          finally { open.disabled = false; }
+        });
+        return el('div', { class: 'ed-item ed-submission' }, el('div', {}, el('h3', {}, item.title), status,
+          item.reviewNote ? el('p', {}, item.reviewNote) : null), open);
+      });
+      list.replaceChildren(...(rows.length ? rows : [el('p', { class: 'ed-empty' }, '暂无投稿记录。')]));
+    } catch (error) { list.textContent = `稿件读取失败：${error.message}`; }
+    finally { refresh.disabled = false; }
   }
-  state.files = [...files];
-  state._metaById = new Map();
-  for (const section of ['experience', 'projects', 'resources']) {
-    for (const item of index[section] || []) {
-      state._metaById.set(item.id, item);
-    }
-  }
+  refresh.addEventListener('click', refreshList);
+  panel.append(el('div', { class: 'ed-head' }, el('h2', {}, '我的投稿'), el('span', { class: 'spacer' }), refresh), list);
+  refreshList();
+  return panel;
 }
 
 function viewList() {
   const cats = state.taxonomy?.categories || [];
   const idx = state.index || {};
-  const expItems = idx.experience || [];
-  const projItems = idx.projects || [];
-  const resItems = idx.resources || [];
+  const editable = items => (items || []).filter(item => editorIsAdmin || state.ownedPaths.has(item.path));
+  const expItems = editable(idx.experience);
+  const projItems = editable(idx.projects);
+  const resItems = editable(idx.resources);
 
   let content;
   if (state.category === 'experience') {
@@ -410,8 +513,16 @@ function entryItem(item) {
     if (a.getAttribute('aria-busy') === 'true') return;
     a.setAttribute('aria-busy', 'true');
     try {
-      await ensureToken();
-      const file = await ghReadFile(path);
+      let file;
+      if (editorIsAdmin) {
+        await ensureToken();
+        file = await ghReadFile(path);
+      } else {
+        const response = await fetch(`/editor/read.node.js?path=${encodeURIComponent(path.slice(5))}`, { credentials: 'same-origin', cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        file = { text: JSON.stringify(data.entry, null, 2), sha: data.sha };
+      }
       if (a.isConnected) openFile(path, file);
     } catch (error) {
       if (a.isConnected) meta.replaceChildren(el('span', { role: 'alert' }, `读取失败：${error.message}`));
@@ -422,7 +533,7 @@ function entryItem(item) {
 
 function openFile(path, { text, sha }) {
   const entry = JSON.parse(text);
-  navigate({ view: 'edit', filePath: path, fileSha: sha, entry, dirty: false });
+  navigate({ view: 'edit', filePath: path, fileSha: sha, isNew: false, entry, dirty: false });
 }
 
 // Parse the common frontmatter fields supported by the publication form.
@@ -571,7 +682,8 @@ function createFromTemplate(tpl, cat, draft) {
     entry = { title: '', area: '', kind: '', publisher: '', summary: '', url: '', tags: [], body: '', date: dateLocal() };
   }
   if (draft) Object.assign(entry, draft);
-  navigate({ view: 'edit', filePath, fileSha: null, entry, dirty: true, _tpl: tpl });
+  if (!editorIsAdmin) entry.author = editorUser.name || editorUser.username;
+  navigate({ view: 'edit', filePath, fileSha: null, isNew: true, entry, dirty: true, _tpl: tpl });
 }
 
 
@@ -606,6 +718,10 @@ function select_(options, val, onChange) {
 function viewEdit() {
   const e = state.entry;
   if (!e) return el('div', {}, '\u65e0\u6570\u636e');
+  if (state.readonly) return el('div', {}, el('div', { class: 'ed-head' },
+    el('button', { class: 'btn btn-quiet btn-sm', type: 'button', onclick: () => navigate({ view: 'submissions' }) }, '返回我的投稿'),
+    el('h2', {}, e.title)), el('div', { class: 'ed-panel' }, el('p', {}, e.summary || ''),
+    el('pre', { class: 'ed-submission-body' }, e.body || '（正文为空）')));
   const cat = catById(e.category || state.filePath?.split('/').slice(-2, -1)[0]);
   const isSample = !!e.sample;
   const statusEl = el('span', { class: 'ed-status', id: 'save-status' });
@@ -616,41 +732,57 @@ function viewEdit() {
   }
 
   async function doSave() {
-    if (state.saving) return;
+    if (state.saving || state.submitted) return;
     setBusy(true);
     try {
       statusEl.textContent = '\u4fdd\u5b58\u4e2d\u2026'; statusEl.className = 'ed-status';
       if (!e.title?.trim()) throw new Error('请填写标题。');
       if (type === 'resource' && !validHttps(e.url)) throw new Error('请填写有效的 HTTPS 资料链接。');
-      await ensureToken();
       e.body = _vditor ? _vditor.getValue() : fallback.value;
       const content = JSON.stringify(e, null, 2);
       const title = e.title?.slice(0, 60) || '\u65e0\u6807\u9898';
-      const msg = state.fileSha ? `update: ${title}` : `add: ${title}`;
-      const result = await ghWriteFile(state.filePath, content, state.fileSha, msg);
-      state.fileSha = result.content.sha;
-      state.dirty = false;
-      statusEl.textContent = '\u5df2\u4fdd\u5b58'; statusEl.className = 'ed-status ok';
-      const section = type === 'resource' ? 'resources' : type;
-      const path = state.filePath.slice(5);
-      const rows = state.index[section];
-      const position = rows.findIndex((item) => item.path === path);
-      const item = { ...rows[position], ...e, path, id: path.split('/').at(-1).slice(0, -5) };
-      if (position === -1) rows.unshift(item);
-      else rows[position] = item;
-      if (!delBtn.isConnected) wrap.append(el('div', { class: 'ed-actions' }, delBtn));
-      state.files = [...new Set([...state.files, state.filePath])];
-      setTimeout(() => { if (statusEl.textContent === '\u5df2\u4fdd\u5b58') statusEl.textContent = ''; }, 3000);
+      if (editorIsAdmin) {
+        await ensureToken();
+        const msg = state.fileSha ? `update: ${title}` : `add: ${title}`;
+        const result = await ghWriteFile(state.filePath, content, state.fileSha, msg);
+        state.fileSha = result.content.sha;
+        state.isNew = false;
+        state.dirty = false;
+        statusEl.textContent = '\u5df2\u4fdd\u5b58'; statusEl.className = 'ed-status ok';
+      } else {
+        await fetchSubmissions({ method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: state.filePath.slice(5), content, baseSha: state.isNew ? '' : state.fileSha }) });
+        state.dirty = false;
+        state.submitted = true;
+        statusEl.textContent = '已提交，请在「我的投稿」查看审核进度。'; statusEl.className = 'ed-status ok';
+        saveBtn.disabled = true;
+      }
+      if (editorIsAdmin) {
+        const section = type === 'resource' ? 'resources' : type;
+        const path = state.filePath.slice(5);
+        const rows = state.index[section];
+        const position = rows.findIndex((item) => item.path === path);
+        const item = { ...rows[position], ...e, path, id: path.split('/').at(-1).slice(0, -5) };
+        if (position === -1) rows.unshift(item);
+        else rows[position] = item;
+        if (!delBtn.isConnected && !state.isNew) wrap.append(el('div', { class: 'ed-actions' }, delBtn));
+        state.files = [...new Set([...state.files, state.filePath])];
+        setTimeout(() => { if (statusEl.textContent === '\u5df2\u4fdd\u5b58') statusEl.textContent = ''; }, 3000);
+      }
     } catch (err) {
       statusEl.textContent = '\u4fdd\u5b58\u5931\u8d25\uff1a' + err.message; statusEl.className = 'ed-status err';
     }
-    finally { setBusy(false); }
+    finally {
+      setBusy(false);
+      if (state.submitted) saveBtn.disabled = form.inert = true;
+    }
   }
 
   // Delete handler
   async function doDelete() {
     if (state.saving) return;
-    if (!state.fileSha) { navigate({ view: 'list' }); return; }
+    if (!editorIsAdmin) return;
+    if (state.isNew) { navigate({ view: state.returnView }); return; }
     if (!confirm(`\u786e\u8ba4\u5220\u9664\u300c${e.title || state.filePath}\u300d\uff1f\u6b64\u64cd\u4f5c\u4e0d\u53ef\u64a4\u9500\u3002`)) return;
     try {
       statusEl.textContent = '\u5220\u9664\u4e2d\u2026'; statusEl.className = 'ed-status';
@@ -666,23 +798,23 @@ function viewEdit() {
     } finally { setBusy(false); }
   }
 
-  const saveBtn = el('button', { class: 'btn', type: 'button' }, '\u4fdd\u5b58');
+  const saveBtn = el('button', { class: 'btn', type: 'button' }, editorIsAdmin ? '\u4fdd\u5b58' : '\u63d0\u4ea4\u5ba1\u6838');
   saveBtn.addEventListener('click', doSave);
   const backBtn = el('button', { class: 'btn btn-quiet', type: 'button' }, '\u2190 \u8fd4\u56de');
   backBtn.addEventListener('click', () => {
     if (state.dirty && !confirm('\u6709\u672a\u4fdd\u5b58\u7684\u66f4\u6539\uff0c\u786e\u5b9a\u653e\u5f03\uff1f')) return;
-    navigate({ view: 'list' });
+    navigate({ view: state.returnView });
   });
   const delBtn = el('button', { class: 'btn btn-quiet', type: 'button', style: 'color:#c24a3a;margin-left:auto' }, '\u5220\u9664');
   delBtn.addEventListener('click', doDelete);
 
   // Template override: new entries can switch template
-  const effectiveTpl = (!state.fileSha && state._tpl) || contentType(state.filePath);
+  const effectiveTpl = (state.isNew && state._tpl) || contentType(state.filePath);
   const type = effectiveTpl;
 
   // Show template switcher for new (unsaved) entries
   let tplSwitcherEl = null;
-  if (!state.fileSha) {
+  if (state.isNew) {
     const switcher = el('div', { class: 'tpl-switcher' }, '\u6a21\u677f\uff1a');
     for (const [key, tpl] of Object.entries(TEMPLATES)) {
       const btn = el('button', { class: 'tpl-sw-btn' + (key === effectiveTpl ? ' is-active' : ''), type: 'button' }, tpl.label);
@@ -699,7 +831,7 @@ function viewEdit() {
   const header = el('div', { class: 'ed-head' },
 
     backBtn,
-    el('h2', {}, state.fileSha ? '\u7f16\u8f91' : '\u65b0\u5efa'),
+    el('h2', {}, state.isNew ? '\u65b0\u5efa' : '\u7f16\u8f91'),
     el('span', { class: 'spacer' }),
     statusEl,
     saveBtn,
@@ -713,6 +845,12 @@ function viewEdit() {
     const funcOptions = cat ? cat.functions.map((f) => [f.id, f.name]) : [['', '—']];
     const evidenceOptions = (state.taxonomy?.evidence || []).map((ev) => [ev.id, ev.name]);
 
+    const dateFields = [field('日期', input_({ type: 'date', style: 'max-width:180px' }, (e.date || '').slice(0, 10), (v) => { e.date = v ? new Date(v).toISOString() : ''; }))];
+    if (editorIsAdmin) dateFields.push(field('置顶', (() => {
+      const cb = el('input', { type: 'checkbox', ...(e.pinned ? { checked: '' } : {}), style: 'width:20px;height:20px;margin-top:4px' });
+      cb.addEventListener('change', () => { e.pinned = cb.checked; state.dirty = true; });
+      return cb;
+    })()));
     formFields.push(
       field('标题', input_({ placeholder: '经验标题', maxlength: '100' }, e.title, (v) => { e.title = v; })),
       field('摘要', textarea_(2, e.summary, (v) => { e.summary = v; }), '一两句话概括核心结论'),
@@ -721,14 +859,8 @@ function viewEdit() {
         field(cat?.functionLabel || '功能', select_(funcOptions, e.function, (v) => { e.function = v; }))),
       el('div', { class: 'ed-row' },
         field('验证方式', select_(evidenceOptions, e.evidence, (v) => { e.evidence = v; })),
-        field('作者', input_({ placeholder: 'GitHub 用户名或姓名', maxlength: '40' }, e.author, (v) => { e.author = v; }))),
-      el('div', { class: 'ed-row' },
-        field('日期', input_({ type: 'date', style: 'max-width:180px' }, (e.date || '').slice(0, 10), (v) => { e.date = v ? new Date(v).toISOString() : ''; })),
-        field('置顶', (() => {
-          const cb = el('input', { type: 'checkbox', ...(e.pinned ? { checked: '' } : {}), style: 'width:20px;height:20px;margin-top:4px' });
-          cb.addEventListener('change', () => { e.pinned = cb.checked; state.dirty = true; });
-          return cb;
-        })())),
+        field('作者', input_({ placeholder: 'GitHub 用户名或姓名', maxlength: '40', ...(editorIsAdmin ? {} : { disabled: '' }) }, e.author, (v) => { e.author = v; }))),
+      el('div', { class: 'ed-row' }, ...dateFields),
       field('标签', tagsEditorRich(e.tags, (v) => { e.tags = v; state.dirty = true; })),
       field('相关链接', linksEditor(e.links, (v) => { e.links = v; state.dirty = true; })),
     );
@@ -789,7 +921,7 @@ function viewEdit() {
   const panel = el('div', { class: 'ed-panel', style: 'max-width:900px' }, form);
   const wrap = el('div', {}, header, ...(tplSwitcherEl ? [tplSwitcherEl] : []), panel);
 
-  if (state.fileSha) {
+  if (editorIsAdmin && !state.isNew) {
     const foot = el('div', { class: 'ed-actions', style: 'margin-top:16px;max-width:900px' }, delBtn);
     wrap.append(foot);
   }
@@ -797,7 +929,7 @@ function viewEdit() {
   requestAnimationFrame(async () => {
     if (!mount.isConnected) return;
     try {
-      await mountVditor(mount, fallback, reportError, (value) => { e.body = value; state.dirty = true; });
+      await mountVditor(mount, fallback, reportError, (value) => { e.body = value; state.dirty = true; }, editorIsAdmin);
     } catch { reportError(); }
   });
 
@@ -1014,13 +1146,13 @@ const CONTENT_SECTIONS = { experience: '选型经验', projects: '项目记录',
 
 function workspaceNav() {
   const sections = Object.entries(CONTENT_SECTIONS).map(([category, label]) =>
-    el('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.view !== 'settings' && state.category === category), onclick() {
+    el('button', { class: 'chip', type: 'button', 'aria-pressed': String(['list', 'edit'].includes(state.view) && state.category === category), onclick() {
       if (state.view === 'list' && state.category === category) return;
       if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
       navigate({ view: 'list', category });
-    } }, label, el('span', { class: 'count' }, state.index[category]?.length || 0)));
-  const settings = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.view === 'settings') }, '分类与参数');
-  settings.addEventListener('click', async () => {
+    } }, label, el('span', { class: 'count' }, (state.index[category] || []).filter(item => editorIsAdmin || state.ownedPaths.has(item.path)).length)));
+  const settings = editorIsAdmin ? el('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.view === 'settings') }, '分类与参数') : null;
+  settings?.addEventListener('click', async () => {
     if (state.view === 'settings' || state.saving) return;
     if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
     settings.disabled = true;
@@ -1034,7 +1166,11 @@ function workspaceNav() {
       settings.disabled = false;
     }
   });
-  return el('nav', { class: 'chips ed-nav', 'aria-label': '写作后台导航' }, sections, settings);
+  const submissions = editorIsAdmin ? null : el('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.view === 'submissions'), onclick() {
+    if (state.view === 'submissions' || (state.dirty && !confirm('有未保存的更改，确定放弃？'))) return;
+    navigate({ view: 'submissions' });
+  } }, '我的投稿');
+  return el('nav', { class: 'chips ed-nav', 'aria-label': '写作后台导航' }, sections, settings, submissions);
 }
 
 function render() {
@@ -1042,6 +1178,7 @@ function render() {
   app.className = 'ed-shell';
   let mainContent;
   if (state.view === 'edit') mainContent = viewEdit();
+  else if (state.view === 'submissions') mainContent = viewSubmissions();
   else if (state.view === 'settings') mainContent = viewSiteSettings();
   else mainContent = viewList();
   app.replaceChildren(workspaceNav(), mainContent);
@@ -1059,44 +1196,50 @@ async function init() {
     if (!site.repo || typeof site.oauth !== 'boolean') {
       throw new Error('无法读取站点配置，请稍后重试。');
     }
-    if (!site.admin) {
-      location.href = '/oauth/admin/start.node.js?next=/editor/';
+    if (!site.admin && !site.user) {
+      location.href = '/login.html?next=%2Feditor%2F';
       return;
     }
+    editorIsAdmin = Boolean(site.admin);
+    $('.editor-admin-link').hidden = !editorIsAdmin;
+    if (!editorIsAdmin && site.user.mustChangePassword) {
+      location.replace('/account/password.html?next=%2Feditor%2F');
+      return;
+    }
+    editorUser = site.user || { username: site.admin.login, name: site.admin.name || site.admin.login };
     _repo = site.repo;
     _branch = site.branch || 'main';
     localPreview = site.localPreview === true && ['localhost', '127.0.0.1'].includes(location.hostname);
-    if (!localPreview) loadToken();
+    if (editorIsAdmin && !localPreview) loadToken();
 
     app.querySelector('.ed-load-msg').textContent = '正在载入索引…';
-    const response = await fetch('/data/index.node.js', { credentials: 'same-origin', cache: 'no-store' });
-    if (!response.ok) {
-      const message = response.status === 401 ? '登录已失效，请重新用 GitHub 管理员账号登录。' :
-        `索引读取失败（HTTP ${response.status}），请稍后重试。`;
-      throw new Error(message);
-    }
-    const indexData = await response.json();
-    if (!indexData.taxonomy || !['experience', 'projects', 'resources'].every(section => Array.isArray(indexData[section]))) {
-      throw new Error('索引格式不正确，请稍后重试。');
-    }
-    state.index = indexData;
-    state.taxonomy = indexData.taxonomy;
-
-    // Derive file list from index
-    const files = new Set();
-    for (const section of ['experience', 'projects', 'resources']) {
-      for (const item of indexData[section] || []) {
-        if (item.path) files.add('docs/' + item.path);
-      }
-    }
-    state.files = [...files];
-
+    await Promise.all([
+      loadEditorIndex(),
+      editorIsAdmin ? Promise.resolve() : loadSubmissions(),
+    ]);
     render();
   } catch (error) {
     app.replaceChildren(el('div', { class: 'ed-empty' },
       el('p', { role: 'alert' }, error.message || '初始化失败'),
       el('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, '重试')));
   }
+}
+
+async function loadEditorIndex() {
+  const response = await fetch('/data/index.node.js', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  if (!response.ok) {
+    const message = response.status === 401 ? '登录已失效，请重新登录。' :
+      `索引读取失败（HTTP ${response.status}），请稍后重试。`;
+    throw new Error(message);
+  }
+  const indexData = await response.json();
+  if (!indexData.taxonomy || !['experience', 'projects', 'resources'].every(section => Array.isArray(indexData[section]))) {
+    throw new Error('索引格式不正确，请稍后重试。');
+  }
+  state.index = indexData;
+  state.taxonomy = indexData.taxonomy;
+
+  state.files = ['experience', 'projects', 'resources'].flatMap(section => indexData[section].map(item => 'docs/' + item.path));
 }
 
 init();

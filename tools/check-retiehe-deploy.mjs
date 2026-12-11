@@ -39,7 +39,7 @@ for (const [file, contentType, marker] of [
   ['theme-init.js', /(?:java|ecma)script/i, 'robotics-field-notes.theme'],
   ['site.css', /text\/css/i, '.site-header'],
   ['editor.css', /text\/css/i, '.editor-workspace'],
-  ['app.js', /(?:java|ecma)script/i, "initShell('editor')"],
+  ['app.js', /(?:java|ecma)script/i, '/editor/submissions.node.js'],
 ]) {
   const src = [...editorMarkup.matchAll(/(?:src|href)="([^"]+)"/g)]
     .map(match => new URL(match[1], editorPage))
@@ -109,7 +109,24 @@ try {
   const identity = await (await request('/auth/me.node.js', 200, { cookie: newSession })).json();
   assert.equal(identity.user?.username, username);
   assert.equal(identity.admin, null);
-  await request('/data/index.node.js', 200, { cookie: newSession });
+  const memberIndex = await (await request('/data/index.node.js', 200, { cookie: newSession })).json();
+  const existingPath = [...memberIndex.experience, ...memberIndex.projects, ...memberIndex.resources][0]?.path;
+  if (existingPath) await request(`/editor/read.node.js?path=${encodeURIComponent(existingPath)}`, 403, { cookie: newSession });
+  const submissionPath = `content/resources/deploy-check-${username}.json`;
+  const submitted = await request('/editor/submissions.node.js', 201, {
+    method: 'POST', cookie: newSession,
+    data: { path: submissionPath, baseSha: '', content: JSON.stringify({ title: 'Deployment review check', summary: 'Temporary moderation smoke test', area: 'test', kind: 'test', publisher: 'CI', url: 'https://example.org', tags: [], body: '', date: new Date().toISOString() }) },
+  });
+  const submission = await submitted.json();
+  assert.ok(submission.id, 'Member editor did not queue a review submission');
+  const queue = await (await request('/admin/submissions.node.js', 200, { cookie: adminCookie })).json();
+  assert.ok(queue.submissions.some(item => item.id === submission.id), 'Admin review queue did not show the member submission');
+  await request(`/admin/submissions.node.js?id=${encodeURIComponent(submission.id)}`, 200, {
+    method: 'PATCH', cookie: adminCookie, data: { status: 'rejected', note: 'Deployment smoke test cleanup' },
+  });
+  const ownResult = await (await request(`/editor/submissions.node.js?id=${encodeURIComponent(submission.id)}`, 200, { cookie: newSession })).json();
+  assert.equal(ownResult.submission.status, 'rejected');
+  assert.equal(ownResult.submission.reviewNote, 'Deployment smoke test cleanup');
   await request(manage, 200, { method: 'PATCH', cookie: adminCookie, data: { disabled: true } });
   await request('/data/index.node.js', 401, { cookie: newSession });
   console.log('Deployed KV account import, password sign-in, first password change, and session revocation passed.');

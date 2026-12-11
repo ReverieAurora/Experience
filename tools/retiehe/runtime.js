@@ -18,8 +18,6 @@ function hostCookie(name, value, age) {
   return { name, value, options: { maxAge: age, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' } };
 }
 function cookie(name) {
-  const parsed = req.cookies?.[name];
-  if (typeof parsed === 'string' && parsed) return parsed;
   const header = req.headers?.cookie || req.headers?.Cookie || req.headers?.get?.('cookie') || '';
   for (const part of String(header).split(';')) {
     const at = part.indexOf('=');
@@ -27,7 +25,8 @@ function cookie(name) {
     const value = part.slice(at + 1).trim();
     try { return decodeURIComponent(value); } catch { return value; }
   }
-  return '';
+  const parsed = req.cookies?.[name];
+  return typeof parsed === 'string' ? parsed : '';
 }
 function setCookies(cookies = []) {
   for (const { name, value, options } of cookies) res.cookie(name, value, options);
@@ -66,9 +65,10 @@ async function readMemberSession() {
   if (payload.typ === 'account') {
     const account = await getAccount(payload.u);
     if (!account || account.disabled || account.version !== payload.v) return null;
-    return { username: account.username, name: account.name || account.username, account: true, mustChangePassword: Boolean(account.mustChangePassword) };
+    return { username: account.username, name: account.name || account.username, account: true, ownerId: account.ownerId || account.createdAt, mustChangePassword: Boolean(account.mustChangePassword) };
   }
-  return payload?.gh && config.github.members.includes(String(payload.gh).toLowerCase()) ? payload : null;
+  return payload?.gh && config.github.members.includes(String(payload.gh).toLowerCase())
+    ? { ...payload, username: String(payload.gh).toLowerCase(), name: payload.n || payload.gh } : null;
 }
 function readAdminSession() { return session(ADMIN, config.github.admins); }
 async function identity() {

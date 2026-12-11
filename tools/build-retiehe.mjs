@@ -1,7 +1,8 @@
 // Use the existing Retiehe cloud-function interface. Pack the old signing helper and
 // config into each handler so execution doesn't depend on importing large site trees.
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { build as esbuild } from 'esbuild';
+import { createHash } from 'node:crypto';
+import { build as esbuild, transform } from 'esbuild';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIndex, docsRoot } from './build.mjs';
@@ -52,6 +53,9 @@ const outputs = {
   'api/admin/users/import.node.js': 'api/admin/users/import.node',
   'api/admin/users/manage.node.js': 'api/admin/users/manage.node',
   'admin/dashboard.node.js': 'admin-dashboard',
+  'admin/submissions.node.js': 'admin-submissions',
+  'editor/read.node.js': 'editor-read',
+  'editor/submissions.node.js': 'editor-submissions',
   'oauth/member/start.node.js': 'oauth-member-start',
   'oauth/admin/start.node.js': 'oauth-admin-start',
   'oauth/editor/start.node.js': 'oauth-editor-start',
@@ -62,14 +66,18 @@ const outputs = {
 const read = (path) => readFile(resolve(root, path), 'utf8');
 const site = JSON.parse(await read('docs/site.json'));
 site.branch = env.RTH_CONTENT_BRANCH || 'feature/retiehe-compatible';
-const [{ index, warnings }, crypto, accounts, accountsImport, kdf, runtime, inscription] = await Promise.all([
-  buildIndex(), read('tools/retiehe/crypto.js'), read('tools/retiehe/accounts.js'), read('tools/retiehe/accounts-import.js'),
+const [{ index, warnings }, crypto, accounts, accountsImport, submissions, kdf, runtime, inscription] = await Promise.all([
+  buildIndex(), read('tools/retiehe/crypto.js'), read('tools/retiehe/accounts.js'), read('tools/retiehe/accounts-import.js'), read('tools/retiehe/submissions.js'),
   read('tools/retiehe/vendor/scrypt.js'), read('tools/retiehe/runtime.js'), read('docs/assets/img/inscription.svg'),
 ]);
 for (const warning of warnings) console.warn(warning);
 const content = Object.create(null);
+const contentShas = Object.create(null);
 for (const { path } of [...index.experience, ...index.projects, ...index.resources]) {
-  content[path] = JSON.parse(await read(`docs/${path}`));
+  const source = await read(`docs/${path}`);
+  content[path] = JSON.parse(source);
+  const canonical = source.replace(/\r\n/g, '\n');
+  contentShas[path] = createHash('sha1').update(`blob ${Buffer.byteLength(canonical)}\0${canonical}`).digest('hex');
 }
 let adminDashboard = { commits: [], workflow_runs: [], errors: {} };
 if (env.ADMIN_DASHBOARD_FILE || env.ADMIN_DASHBOARD_JSON) {
@@ -86,11 +94,15 @@ const setups = {
   'site': `const SITE = ${JSON.stringify(site)};`,
   'content': `const CONTENT = ${JSON.stringify(content)};`,
   'data-index': `const INDEX = ${JSON.stringify(index)};`,
+  'editor-read': `const CONTENT = ${JSON.stringify(content)};\nconst CONTENT_SHA = ${JSON.stringify(contentShas)};`,
+  'editor-submissions': `const CONTENT = ${JSON.stringify(content)};\nconst CONTENT_SHA = ${JSON.stringify(contentShas)};\nconst INDEX = ${JSON.stringify({ taxonomy: index.taxonomy })};`,
+  'admin-submissions': `const SITE = ${JSON.stringify(site)};`,
   'admin-dashboard': `const ADMIN_DASHBOARD = ${JSON.stringify(adminDashboard)};`,
 };
 const passwordHandlers = new Set(['auth-login', 'auth-password', 'api/admin/users.node', 'api/admin/users/import.node', 'api/admin/users/manage.node']);
+const reviewHandlers = new Set(['editor-read', 'editor-submissions', 'admin-submissions']);
 const source = await Promise.all(Object.entries(outputs).map(async ([target, handler]) => [target,
-  `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n${passwordHandlers.has(handler) ? kdf : ''}\n${accounts}\n${handler === 'api/admin/users/import.node' ? accountsImport : ''}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
+  `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n${passwordHandlers.has(handler) ? kdf : ''}\n${accounts}\n${reviewHandlers.has(handler) ? submissions : ''}\n${handler === 'api/admin/users/import.node' ? accountsImport : ''}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
 ]));
 const adminBundle = await esbuild({
   entryPoints: [resolve(root, 'docs/admin/admin.js')],
@@ -102,6 +114,8 @@ const adminBundle = await esbuild({
   minify: true,
   legalComments: 'none',
 });
+const editorScript = await transform(await read('docs/editor/app.js'), { minify: true, legalComments: 'none' });
+source.push(['editor/app.js', editorScript.code]);
 source.push(['admin/admin-bundle.node.js', `res.setHeader('Content-Type', 'application/javascript; charset=utf-8');\nres.setHeader('Cache-Control', 'no-store');\ndocument.write(${JSON.stringify(adminBundle.outputFiles[0].text)});\n`]);
 source.push(['licenses/noble-hashes.txt', await read('tools/retiehe/vendor/noble-hashes.LICENSE')]);
 // Refuse to overwrite an output directory (including the source tree) or reuse stale assets.

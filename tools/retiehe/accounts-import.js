@@ -57,7 +57,7 @@ async function importAccounts(csv) {
   for (const item of rows) {
     const password = item.password || generatePassword();
     const user = { username: item.username, name: String(item.name || '').trim().slice(0, 40), note: String(item.note || '').trim().slice(0, 200),
-      passwordHash: await hashPassword(password), disabled: false, mustChangePassword: true, version: accountVersion(), createdAt: now, updatedAt: now };
+      passwordHash: await hashPassword(password), ownerId: b64(randomBytes(18)), disabled: false, mustChangePassword: true, version: accountVersion(), createdAt: now, updatedAt: now };
     created.push(user);
     if (!item.password) credentials.push({ username: item.username, password });
   }

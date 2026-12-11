@@ -7,7 +7,7 @@ function accountDb() { _accountDb ||= new Database('accounts'); return _accountD
 function normalizeUsername(value) { return String(value || '').trim().toLowerCase(); }
 function accountKey(username) { return 'acct_' + [...normalizeUsername(username)].map(c => c.codePointAt(0).toString(16).padStart(4, '0')).join(''); }
 function accountView(user, lastLoginAt = null) {
-  const { passwordHash, ...view } = user;
+  const { passwordHash, ownerId, ...view } = user;
   return { ...view, lastLoginAt };
 }
 async function getAccount(username) {
@@ -68,7 +68,7 @@ async function createAccount({ username, name = '', note = '', password }) {
   const passwordHash = await hashPassword(password);
   if (await getAccount(username)) throw Object.assign(new Error(`账号 ${username} 已存在。`), { status: 409 });
   const now = new Date().toISOString();
-  const user = { username, name, note, passwordHash, disabled: false, mustChangePassword: true, version: accountVersion(),
+  const user = { username, name, note, passwordHash, ownerId: b64(randomBytes(18)), disabled: false, mustChangePassword: true, version: accountVersion(),
     createdAt: now, updatedAt: now };
   accountDb().set(accountKey(username), JSON.stringify(user));
   return accountView(user);
