@@ -2,7 +2,7 @@ import {
   $, $$, el, category as findCategory, functionName, evidenceBadge, editUrl, formatDate, loadIndex, loadError,
   metricText, pad, rangeValues, safeHttps, reducedMotion,
 } from '../core.js';
-import { initShell, reveal } from '../shell.js';
+import { initShell, reveal } from '../shell.js?v=544ff4c';
 import { renderMarkdown } from '../markdown.js';
 import { entryRow } from '../entries.js';
 

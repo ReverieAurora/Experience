@@ -418,8 +418,15 @@ body[data-page="home"] .site-header:not(.is-scrolled) { position: fixed; inset: 
 .filter-group h2 { margin-bottom: 12px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .14em; }
 .filter-group .hint { margin-top: 10px; color: var(--faint); font-size: 12px; }
 .cat-nav { display: grid; gap: 2px; }
-.cat-nav .group-label { margin: 12px 0 4px; color: var(--faint); font-size: 12px; letter-spacing: .1em; }
-.cat-nav .group-label:first-child { margin-top: 0; }
+.cat-group { border-bottom: 1px solid var(--line); }
+.cat-group:last-child { border-bottom: 0; }
+.cat-group-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; color: var(--ink-2); cursor: pointer; list-style: none; font-size: 14px; }
+.cat-group-summary::-webkit-details-marker { display: none; }
+.cat-group-summary::before { content: '▸'; width: 14px; color: var(--faint); transition: transform .2s var(--ease); }
+.cat-group[open] > .cat-group-summary::before { transform: rotate(90deg); }
+.cat-group-summary:hover { background: var(--accent-soft); color: var(--ink); }
+.cat-group-summary .count { margin-left: auto; font: italic 15px/1 var(--latin); opacity: .6; }
+.cat-group-children { display: grid; gap: 2px; padding: 0 0 8px 14px; }
 .cat-nav a {
   display: flex; align-items: center; justify-content: space-between;
   padding: 8px 12px; border-radius: var(--radius-sm);

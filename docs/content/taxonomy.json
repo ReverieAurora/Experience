@@ -31,7 +31,8 @@
           "name": "其他"
         }
       ],
-      "rangePresets": []
+      "rangePresets": [],
+      "direction": "mechanical"
     },
     {
       "id": "motor",
@@ -81,7 +82,8 @@
           "unit": "rpm/V",
           "hint": "所选电机规格书上的标称 Kv。"
         }
-      ]
+      ],
+      "direction": "mechanical"
     },
     {
       "id": "control",
@@ -110,7 +112,8 @@
           "name": "其他"
         }
       ],
-      "rangePresets": []
+      "rangePresets": [],
+      "direction": "control"
     },
     {
       "id": "hardware",
@@ -143,7 +146,38 @@
           "name": "其他"
         }
       ],
-      "rangePresets": []
+      "rangePresets": [],
+      "direction": "hardware"
+    },
+    {
+      "id": "vision",
+      "name": "视觉",
+      "group": "视觉",
+      "functionLabel": "视觉任务",
+      "functions": [
+        {
+          "id": "recognition",
+          "name": "目标识别"
+        },
+        {
+          "id": "localization",
+          "name": "目标定位"
+        },
+        {
+          "id": "tracking",
+          "name": "目标跟踪"
+        },
+        {
+          "id": "measurement",
+          "name": "测距 / 测量"
+        },
+        {
+          "id": "other",
+          "name": "其他"
+        }
+      ],
+      "rangePresets": [],
+      "direction": "vision"
     }
   ],
   "evidence": [
@@ -185,6 +219,24 @@
     {
       "id": "practice",
       "name": "实操经验"
+    }
+  ],
+  "directions": [
+    {
+      "id": "mechanical",
+      "name": "机械"
+    },
+    {
+      "id": "control",
+      "name": "控制"
+    },
+    {
+      "id": "hardware",
+      "name": "硬件"
+    },
+    {
+      "id": "vision",
+      "name": "视觉"
     }
   ]
 }

@@ -80,6 +80,7 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
   const { index } = await buildIndex();
   assert.deepEqual(index.taxonomy.experienceTypes.map(item => item.name), ['选型经验', '踩坑经验', '实操经验']);
   assert.ok(index.experience.every(item => ['selection', 'pitfall', 'practice'].includes(item.experienceType)));
+  assert.ok(index.experience.every(item => ['机械', '控制', '硬件', '视觉'].includes(item.direction)));
   assert.doesNotMatch(bundle, /sourceMappingURL/); // standalone bundle, no imported site tree
 });
 
@@ -209,7 +210,7 @@ test('all pages use the complete team logo as their favicon', async () => {
 
 test('editor page uses root-relative paths for shared scripts and styles', async () => {
   const editor = await readFile(join(out, 'editor/index.html'), 'utf8');
-  assert.match(editor, /<link rel="modulepreload" href="\/assets\/js\/shell\.js" crossorigin>/);
+  assert.match(editor, /<link rel="modulepreload" href="\/assets\/js\/shell\.js(?:\?[^"]+)?" crossorigin>/);
   for (const path of ['/assets/js/theme-init.js', '/assets/css/site.css', '/editor/editor.css', '/editor/app.js']) {
     assert.ok(editor.includes(`"${path}"`), `Expected root-relative editor resource ${path}`);
     await stat(join(out, path.slice(1)));

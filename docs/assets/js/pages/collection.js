@@ -1,6 +1,6 @@
 // Projects and resources: filterable card collections.
 import { $, el, loadIndex, loadError, recordUrl, safeHttps } from '../core.js';
-import { initShell, layoutToggle, reveal } from '../shell.js';
+import { initShell, layoutToggle, reveal } from '../shell.js?v=544ff4c';
 
 const kind = document.body.dataset.collection;
 initShell(kind);

@@ -54,6 +54,7 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
   const taxonomy = await readContent(join(contentRoot, 'taxonomy.json'));
   const evidenceIds = new Set((taxonomy.evidence || []).map((item) => item.id));
   const experienceTypes = new Map((taxonomy.experienceTypes || []).map((item) => [item.id, item]));
+  const directions = new Map((taxonomy.directions || []).map((item) => [item.id, item]));
   const defaultExperienceType = taxonomy.experienceTypes?.[0]?.id || 'selection';
   const ids = new Map();
 
@@ -128,6 +129,7 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
       const entry = await load(file);
       if (!entry) continue;
       const { data } = entry;
+      if (!directions.has(category.direction || category.group) && ![...directions.values()].some((item) => item.name === category.group)) warn(file, `方向「${category.group}」未在 directions 中定义`);
       if (data.function && !functions.has(data.function)) warn(file, `功能 "${data.function}" 不在「${category.name}」的分类配置中`);
       if (data.evidence && !evidenceIds.has(data.evidence)) warn(file, `验证程度 "${data.evidence}" 未定义`);
       const experienceType = text(data.experienceType) || defaultExperienceType;
@@ -138,6 +140,8 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
         id: entry.id,
         path: entry.path,
         category: category.id,
+        direction: category.group,
+        directionId: category.direction || category.group,
         experienceType: experienceTypes.has(text(data.experienceType)) ? text(data.experienceType) : defaultExperienceType,
         title: text(data.title),
         summary: text(data.summary) || body.slice(0, 90),

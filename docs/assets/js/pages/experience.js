@@ -1,5 +1,5 @@
 import { $, el, category as findCategory, groups, loadIndex, loadError, evidenceName, rangeTagMap, terms, reducedMotion } from '../core.js';
-import { initShell } from '../shell.js';
+import { initShell } from '../shell.js?v=544ff4c';
 import { entryRow } from '../entries.js';
 
 initShell('experience');
@@ -128,7 +128,7 @@ function chipGroup(title, options, isOn, toggle) {
 
 function navigate(next) {
   state = { ...next, q: state.q, function: '', evidence: '', tags: [], ranges: {} };
-  const update = () => { commit(true); scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' }); };
+  const update = () => { commit(true); };
   if (document.startViewTransition && !reducedMotion.matches) document.startViewTransition(update);
   else update();
 }
@@ -155,10 +155,17 @@ function experienceTypeNav() {
 }
 
 function categoryNav() {
-  const counts = (predicate) => index.experience.filter(predicate).length;
-  const link = (label, target, count, current) => {
-    const params = target.category ? `category=${encodeURIComponent(target.category)}` : (target.group ? `group=${encodeURIComponent(target.group)}` : '');
-    const a = el('a', { href: `./experience.html${params ? `?${params}` : ''}`, 'aria-current': current ? 'page' : null }, el('span', {}, label), el('span', { class: 'count' }, count));
+  const type = state.experienceType;
+  const allGroups = groups(index.taxonomy);
+  const count = (predicate) => scoped().filter(predicate).length;
+  const link = (label, target, total, current) => {
+    const params = new URLSearchParams();
+    if (state.experienceType) params.set('type', state.experienceType);
+    if (target.category) params.set('category', target.category);
+    else if (target.group) params.set('group', target.group);
+    const query = params.toString();
+    const a = el('a', { href: `./experience.html${query ? `?${query}` : ''}`, 'aria-current': current ? 'page' : null },
+      el('span', {}, label), el('span', { class: 'count' }, total));
     a.addEventListener('click', (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey) return;
       event.preventDefault();
@@ -166,15 +173,25 @@ function categoryNav() {
     });
     return a;
   };
-  const items = [link('全部经验', {}, index.experience.length, !state.category && !state.group)];
-  for (const group of groups(index.taxonomy)) {
-    items.push(el('p', { class: 'group-label' }, group.name));
+  const items = [link('全部分类', {}, scoped().length, !state.category && !state.group)];
+  for (const group of allGroups) {
+    const active = state.group === group.name || group.categories.some((cat) => state.category === cat.id);
+    const groupCount = count((entry) => findCategory(index, entry.category)?.group === group.name);
+    const children = [];
     if (group.categories.length > 1) {
-      items.push(link(`全部${group.name}`, { group: group.name }, counts((e) => findCategory(index, e.category)?.group === group.name), !state.category && state.group === group.name));
+      children.push(link(`全部${group.name}`, { group: group.name }, groupCount,
+        !state.category && state.group === group.name));
     }
-    for (const cat of group.categories) items.push(link(cat.name, { category: cat.id }, counts((e) => e.category === cat.id), state.category === cat.id));
+    for (const cat of group.categories) {
+      children.push(link(cat.name, { category: cat.id }, count((entry) => entry.category === cat.id), state.category === cat.id));
+    }
+    items.push(el('details', { class: 'cat-group', ...(active ? { open: '' } : {}) },
+      el('summary', { class: 'cat-group-summary' },
+        el('span', {}, group.name), el('span', { class: 'count' }, groupCount)),
+      el('div', { class: 'cat-group-children' }, ...children)));
   }
-  return el('div', { class: 'filter-group' }, el('h2', {}, '分类'), el('nav', { class: 'cat-nav', 'aria-label': '经验分类' }, items));
+  return el('div', { class: 'filter-group' }, el('h2', {}, '机构分类'),
+    el('nav', { class: 'cat-nav', 'aria-label': '机构分类' }, items));
 }
 
 /** Range inputs, one row per selected numeric tag. Rebuilt only when that set changes so typing keeps focus. */

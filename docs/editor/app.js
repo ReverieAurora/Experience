@@ -1,7 +1,7 @@
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
 import { el, $, loadSite, safeHttps, svg } from '../assets/js/core.js';
-import { initShell } from '../assets/js/shell.js';
+import { initShell } from '../assets/js/shell.js?v=544ff4c';
 
 // ── GitHub API ──────────────────────────────────────────────────────────────
 
@@ -1048,7 +1048,7 @@ function rangePresetsEditor(presets, onDirty) {
 }
 
 // One category card
-function categoryCard(cat, onDelete, onDirty) {
+function categoryCard(cat, onDelete, onDirty, directionOptions) {
   let open = false;
   const card = el('div', { class: 'tx-card' });
   const render = () => {
@@ -1065,6 +1065,16 @@ function categoryCard(cat, onDelete, onDirty) {
 
     if (!open) { card.replaceChildren(header); return; }
 
+    const directionSelect = el('select', { class: 'select' },
+      ...directionOptions.map((item) => el('option', { value: item.id, ...(item.name === cat.group || item.id === cat.group ? { selected: '' } : {}) }, item.name)));
+    directionSelect.addEventListener('change', () => {
+      const direction = directionOptions.find((item) => item.id === directionSelect.value);
+      cat.group = direction?.name || directionSelect.value;
+      cat.direction = directionSelect.value;
+      onDirty();
+    });
+    const directionRow = el('div', { class: 'tx-detail-row' },
+      el('span', { class: 'tx-label' }, '经验方向：'), directionSelect);
     const fnLabelRow = el('div', { class: 'tx-detail-row' },
       el('span', { class: 'tx-label' }, '功能标签：'),
       inlineEdit(cat.functionLabel, (v) => { cat.functionLabel = v; onDirty(); }, '如“机构功能”'));
@@ -1080,6 +1090,7 @@ function categoryCard(cat, onDelete, onDirty) {
 
     card.replaceChildren(
       header,
+      directionRow,
       fnLabelRow,
       el('div', { class: 'tx-sub-head' }, '功能项'),
       fnsList, addFnBtn,
@@ -1097,6 +1108,10 @@ function viewSiteSettings() {
   const statusEl = el('span', { class: 'ed-status' });
   const onDirty = () => { state.dirty = true; };
 
+  const directions = idNameListEditor(taxo.directions ??= [], onDirty, '经验方向名');
+  const addDirectionBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加经验方向');
+  addDirectionBtn.addEventListener('click', () => { taxo.directions.push({ id: '', name: '' }); directions._refresh(); onDirty(); });
+
   const experienceTypes = idNameListEditor(taxo.experienceTypes ??= [], onDirty, '经验类型名');
   const addExperienceTypeBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加经验类型');
   addExperienceTypeBtn.addEventListener('click', () => { taxo.experienceTypes.push({ id: '', name: '' }); experienceTypes._refresh(); onDirty(); });
@@ -1113,13 +1128,16 @@ function viewSiteSettings() {
         taxo.categories.splice(i, 1);
         refreshCats();
         onDirty();
-      }, onDirty)));
+      }, onDirty, taxo.directions || [
+        { id: 'mechanical', name: '机械' }, { id: 'control', name: '控制' },
+        { id: 'hardware', name: '硬件' }, { id: 'vision', name: '视觉' },
+      ])));
   };
   refreshCats();
 
   const addCatBtn = el('button', { class: 'btn btn-sm', type: 'button' }, '+ 新建分类');
   addCatBtn.addEventListener('click', () => {
-    taxo.categories.push({ id: '', name: '', group: '', functionLabel: '功能', functions: [{ id: 'other', name: '其他' }], rangePresets: [] });
+    taxo.categories.push({ id: '', name: '', group: '机械', direction: 'mechanical', functionLabel: '功能', functions: [{ id: 'other', name: '其他' }], rangePresets: [] });
     refreshCats(); onDirty();
   });
 
@@ -1142,6 +1160,7 @@ function viewSiteSettings() {
       for (const cat of taxo.categories) { if (!cat.id) cat.id = toSlug(cat.name); for (const fn of cat.functions) { if (!fn.id) fn.id = toSlug(fn.name); } }
       for (const ev of taxo.evidence) { if (!ev.id) ev.id = toSlug(ev.name); }
       for (const type of taxo.experienceTypes) { if (!type.id) type.id = toSlug(type.name); }
+      for (const cat of taxo.categories) { if (!cat.direction) cat.direction = taxo.directions?.find((item) => item.name === cat.group)?.id || cat.group; }
       const text = JSON.stringify(taxo, null, 2);
       const result = await ghWriteFile('docs/content/taxonomy.json', text, fileSha, 'taxonomy: update categories');
       fileSha = state.taxonomySha = result.content.sha;
@@ -1163,6 +1182,8 @@ function viewSiteSettings() {
       statusEl, saveBtn,
       el('p', { class: 'hint' }, '保存后重新构建索引（约1分钟生效）')),
     el('div', { class: 'ed-panel', style: 'max-width:900px' },
+      el('h3', { class: 'tx-section' }, '经验方向'),
+      directions, addDirectionBtn,
       el('h3', { class: 'tx-section' }, '经验类型'),
       experienceTypes, addExperienceTypeBtn,
       el('h3', { class: 'tx-section' }, '机构分类'),

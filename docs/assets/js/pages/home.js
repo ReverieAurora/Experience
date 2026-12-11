@@ -1,5 +1,5 @@
 import { $, el, groups, loadIndex, loadError, pad, reducedMotion } from '../core.js';
-import { initShell, reveal } from '../shell.js';
+import { initShell, reveal } from '../shell.js?v=544ff4c';
 import { entryRow } from '../entries.js';
 
 initShell('home');

@@ -1,5 +1,5 @@
 import { $, el, loadSite } from '../assets/js/core.js';
-import { initShell } from '../assets/js/shell.js';
+import { initShell } from '../assets/js/shell.js?v=544ff4c';
 import { initAccounts } from './accounts.js';
 import { initReviews } from './reviews.js';
 
