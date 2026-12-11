@@ -1,11 +1,12 @@
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
-import { el, $, loadSite } from '../assets/js/core.js';
+import { el, $, loadSite, safeHttps, svg } from '../assets/js/core.js';
 import { initShell } from '../assets/js/shell.js';
 
 // ── GitHub API ──────────────────────────────────────────────────────────────
 
 const GH = 'https://api.github.com';
+const TOKEN_KEY = 'rfn.gh_token';
 let _token = '';
 let _repo = '';
 let _branch = 'main';
@@ -392,22 +393,28 @@ async function fetchSubmissions(options = {}, id = '') {
   return data;
 }
 
-async function loadSubmissions() {
-  const { submissions, ownedPaths } = await fetchSubmissions();
+function setSubmissions({ submissions, ownedPaths }) {
   state.submissions = submissions;
   state.ownedPaths = new Set(ownedPaths);
 }
 
+function refreshButton(label) {
+  return el('button', { class: 'icon-btn ed-refresh', type: 'button', 'aria-label': label },
+    svg('<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v5h-5M4 20v-5h5"/><path d="M19.3 8a8 8 0 0 0-13.8-1.1M4.7 16a8 8 0 0 0 13.8 1.1"/></svg>'));
+}
+
 function viewSubmissions() {
   const panel = el('div', {});
-  const refresh = el('button', { class: 'btn btn-sm btn-quiet', type: 'button' }, '刷新');
+  const refresh = refreshButton('刷新我的投稿');
   const list = el('div', { class: 'ed-list' });
   const labels = { pending: '待审核', publishing: '发布中', approved: '已批准', rejected: '已驳回', conflict: '版本冲突' };
   async function refreshList() {
     refresh.disabled = true;
     list.textContent = '正在读取稿件…';
     try {
-      await loadSubmissions();
+      const data = await fetchSubmissions();
+      if (!list.isConnected) return;
+      setSubmissions(data);
       const rows = state.submissions.map(item => {
         const status = el('p', {}, `${labels[item.status] || item.status} · ${item.createdAt.slice(0, 10)}`);
         const open = el('button', { type: 'button', class: 'btn btn-sm btn-quiet' },
@@ -457,10 +464,7 @@ function viewSubmissions() {
 function viewList() {
   const cats = state.taxonomy?.categories || [];
   const idx = state.index || {};
-  const editable = items => (items || []).filter(item => editorIsAdmin || state.ownedPaths.has(item.path));
-  const expItems = editable(idx.experience);
-  const projItems = editable(idx.projects);
-  const resItems = editable(idx.resources);
+  const { experience: expItems, projects: projItems, resources: resItems } = idx;
 
   let content;
   if (state.category === 'experience') {
@@ -486,13 +490,35 @@ function viewList() {
       addBtn);
   }
 
+  const refresh = refreshButton('刷新文章列表');
+  const refreshError = el('p', { class: 'ed-status err', role: 'alert', hidden: true });
+  refresh.addEventListener('click', async () => {
+    refresh.disabled = true;
+    refreshError.hidden = true;
+    try {
+      const [indexData, memberData] = await Promise.all([
+        fetchEditorIndex(),
+        editorIsAdmin ? null : fetchSubmissions(),
+      ]);
+      if (!refresh.isConnected) return;
+      setEditorIndex(indexData);
+      if (memberData) setSubmissions(memberData);
+      render();
+      $('.ed-refresh')?.focus({ preventScroll: true });
+    } catch (error) {
+      refreshError.textContent = `刷新失败：${error.message}`;
+      refreshError.hidden = false;
+    } finally { refresh.disabled = false; }
+  });
+
   return el('div', {},
     el('div', { class: 'ed-head' },
       el('h2', {}, CONTENT_SECTIONS[state.category]),
       el('span', { class: 'spacer' }),
+      refresh,
       markdownImportControl((draft) => openNew(state.category === 'experience' ? cats[0] : null, draft)),
       el('button', { class: 'btn btn-sm', type: 'button', onclick() { openNew(state.category === 'experience' ? cats[0] : null); } }, '\u65b0\u5efa')),
-    content);
+    refreshError, content);
 }
 
 // List row rendered from preloaded index metadata — no network call.
@@ -504,36 +530,40 @@ function entryItem(item) {
   const meta = el('span', { class: 'meta' });
   if (item.pinned) meta.append(el('span', { class: 'pinned' }, '\u7f6e\u9876'));
   meta.append(el('span', {}, item.date ? item.date.slice(0, 10) : ''));
+  const editable = editorIsAdmin || state.ownedPaths.has(item.path);
+  const errorMessage = el('span', { class: 'ed-status err', role: 'alert' });
   const a = el('a', { href: '#', class: 'ed-item' },
     el('span', { class: 'no' }, String(item.no || name.slice(-3))),
-    el('div', {}, el('h3', {}, item.title || name), el('p', {}, desc)),
+    el('div', {}, el('h3', {}, item.title || name), el('p', {}, desc), errorMessage),
     meta);
   a.addEventListener('click', async (event) => {
     event.preventDefault();
     if (a.getAttribute('aria-busy') === 'true') return;
     a.setAttribute('aria-busy', 'true');
+    errorMessage.textContent = '';
     try {
-      let file;
+      let entry, sha;
       if (editorIsAdmin) {
         await ensureToken();
-        file = await ghReadFile(path);
+        const file = await ghReadFile(path);
+        entry = JSON.parse(file.text);
+        sha = file.sha;
       } else {
-        const response = await fetch(`/editor/read.node.js?path=${encodeURIComponent(path.slice(5))}`, { credentials: 'same-origin', cache: 'no-store' });
+        const endpoint = editable ? '/editor/read.node.js' : '/content.node.js';
+        const response = await fetch(`${endpoint}?path=${encodeURIComponent(item.path)}`, {
+          credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000),
+        });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-        file = { text: JSON.stringify(data.entry, null, 2), sha: data.sha };
+        entry = editable ? data.entry : data;
+        sha = editable ? data.sha : null;
       }
-      if (a.isConnected) openFile(path, file);
+      if (a.isConnected) navigate({ view: 'edit', filePath: path, fileSha: sha, isNew: false, entry, readonly: !editable });
     } catch (error) {
-      if (a.isConnected) meta.replaceChildren(el('span', { role: 'alert' }, `读取失败：${error.message}`));
+      if (a.isConnected) errorMessage.textContent = `读取失败：${error.message}`;
     } finally { a.removeAttribute('aria-busy'); }
   });
   return a;
-}
-
-function openFile(path, { text, sha }) {
-  const entry = JSON.parse(text);
-  navigate({ view: 'edit', filePath: path, fileSha: sha, isNew: false, entry, dirty: false });
 }
 
 // Parse the common frontmatter fields supported by the publication form.
@@ -718,10 +748,20 @@ function select_(options, val, onChange) {
 function viewEdit() {
   const e = state.entry;
   if (!e) return el('div', {}, '\u65e0\u6570\u636e');
-  if (state.readonly) return el('div', {}, el('div', { class: 'ed-head' },
-    el('button', { class: 'btn btn-quiet btn-sm', type: 'button', onclick: () => navigate({ view: 'submissions' }) }, '返回我的投稿'),
-    el('h2', {}, e.title)), el('div', { class: 'ed-panel' }, el('p', {}, e.summary || ''),
-    el('pre', { class: 'ed-submission-body' }, e.body || '（正文为空）')));
+  if (state.readonly) {
+    const links = [['资料链接', e.url], ['项目文档', e.docs], ['代码仓库', e.repository],
+      ...(Array.isArray(e.links) ? e.links.map(link => [link?.label || '相关链接', link?.url]) : [])];
+    const actions = links.flatMap(([label, value]) => {
+      const href = safeHttps(value);
+      return href ? [el('a', { class: 'btn btn-quiet btn-sm', href, target: '_blank', rel: 'noopener' }, label)] : [];
+    });
+    return el('div', {}, el('div', { class: 'ed-head' },
+      el('button', { class: 'btn btn-quiet btn-sm', type: 'button', onclick: () => navigate({ view: state.returnView }) },
+        state.returnView === 'submissions' ? '返回我的投稿' : '← 返回'),
+      el('h2', {}, e.title)), el('div', { class: 'ed-panel' }, e.summary ? el('p', {}, e.summary) : null,
+      e.body ? el('pre', { class: 'ed-submission-body' }, e.body) : null,
+      actions.length ? el('div', { class: 'ed-actions' }, actions) : null));
+  }
   const cat = catById(e.category || state.filePath?.split('/').slice(-2, -1)[0]);
   const isSample = !!e.sample;
   const statusEl = el('span', { class: 'ed-status', id: 'save-status' });
@@ -1150,7 +1190,7 @@ function workspaceNav() {
       if (state.view === 'list' && state.category === category) return;
       if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
       navigate({ view: 'list', category });
-    } }, label, el('span', { class: 'count' }, (state.index[category] || []).filter(item => editorIsAdmin || state.ownedPaths.has(item.path)).length)));
+    } }, label, el('span', { class: 'count' }, state.index[category].length)));
   const settings = editorIsAdmin ? el('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.view === 'settings') }, '分类与参数') : null;
   settings?.addEventListener('click', async () => {
     if (state.view === 'settings' || state.saving) return;
@@ -1213,10 +1253,12 @@ async function init() {
     if (editorIsAdmin && !localPreview) loadToken();
 
     app.querySelector('.ed-load-msg').textContent = '正在载入索引…';
-    await Promise.all([
-      loadEditorIndex(),
-      editorIsAdmin ? Promise.resolve() : loadSubmissions(),
+    const [indexData, memberData] = await Promise.all([
+      fetchEditorIndex(),
+      editorIsAdmin ? null : fetchSubmissions(),
     ]);
+    setEditorIndex(indexData);
+    if (memberData) setSubmissions(memberData);
     render();
   } catch (error) {
     app.replaceChildren(el('div', { class: 'ed-empty' },
@@ -1225,7 +1267,7 @@ async function init() {
   }
 }
 
-async function loadEditorIndex() {
+async function fetchEditorIndex() {
   const response = await fetch('/data/index.node.js', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000) });
   if (!response.ok) {
     const message = response.status === 401 ? '登录已失效，请重新登录。' :
@@ -1236,6 +1278,10 @@ async function loadEditorIndex() {
   if (!indexData.taxonomy || !['experience', 'projects', 'resources'].every(section => Array.isArray(indexData[section]))) {
     throw new Error('索引格式不正确，请稍后重试。');
   }
+  return indexData;
+}
+
+function setEditorIndex(indexData) {
   state.index = indexData;
   state.taxonomy = indexData.taxonomy;
 
