@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { buildIndex } from './build.mjs';
 const require = createRequire(import.meta.url);
 const platformRequire = name => {
   assert.equal(name, 'crypto');
@@ -76,7 +77,7 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
   assert.match(adminBundle, /admin\/submissions\.node\.js/);
   const bundle = await readFile(join(out, 'content.node.js'), 'utf8');
   assert.match(bundle, /oauth-test-secret/);
-  const index = JSON.parse(await readFile(join(root, 'docs/data/index.json'), 'utf8'));
+  const { index } = await buildIndex();
   assert.deepEqual(index.taxonomy.experienceTypes.map(item => item.name), ['选型经验', '踩坑经验', '实操经验']);
   assert.ok(index.experience.every(item => ['selection', 'pitfall', 'practice'].includes(item.experienceType)));
   assert.doesNotMatch(bundle, /sourceMappingURL/); // standalone bundle, no imported site tree
