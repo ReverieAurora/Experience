@@ -155,7 +155,6 @@ function experienceTypeNav() {
 }
 
 function categoryNav() {
-  const type = state.experienceType;
   const allGroups = groups(index.taxonomy);
   const count = (predicate) => scoped().filter(predicate).length;
   const link = (label, target, total, current) => {
@@ -173,25 +172,25 @@ function categoryNav() {
     });
     return a;
   };
-  const items = [link('全部分类', {}, scoped().length, !state.category && !state.group)];
+  const items = [link('全部方向', {}, scoped().length, !state.category && !state.group)];
   for (const group of allGroups) {
     const active = state.group === group.name || group.categories.some((cat) => state.category === cat.id);
     const groupCount = count((entry) => findCategory(index, entry.category)?.group === group.name);
-    const children = [];
-    if (group.categories.length > 1) {
-      children.push(link(`全部${group.name}`, { group: group.name }, groupCount,
-        !state.category && state.group === group.name));
-    }
-    for (const cat of group.categories) {
-      children.push(link(cat.name, { category: cat.id }, count((entry) => entry.category === cat.id), state.category === cat.id));
-    }
+    const selectGroup = el('button', { class: 'cat-group-select', type: 'button', 'aria-pressed': String(!state.category && state.group === group.name) },
+      el('span', {}, group.name), el('span', { class: 'count' }, groupCount));
+    selectGroup.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      navigate({ category: null, group: group.name, experienceType: state.experienceType });
+    });
+    const children = group.categories.map((cat) => link(cat.name, { category: cat.id },
+      count((entry) => entry.category === cat.id), state.category === cat.id));
     items.push(el('details', { class: 'cat-group', ...(active ? { open: '' } : {}) },
-      el('summary', { class: 'cat-group-summary' },
-        el('span', {}, group.name), el('span', { class: 'count' }, groupCount)),
+      el('summary', { class: 'cat-group-summary' }, selectGroup),
       el('div', { class: 'cat-group-children' }, ...children)));
   }
-  return el('div', { class: 'filter-group' }, el('h2', {}, '机构分类'),
-    el('nav', { class: 'cat-nav', 'aria-label': '机构分类' }, items));
+  return el('div', { class: 'filter-group' }, el('h2', {}, '方向'),
+    el('nav', { class: 'cat-nav', 'aria-label': '经验方向' }, items));
 }
 
 /** Range inputs, one row per selected numeric tag. Rebuilt only when that set changes so typing keeps focus. */
@@ -261,20 +260,41 @@ function buildFilters() {
   }
   for (const tag of state.tags) if (!tagCounts.has(lower(tag))) tagCounts.set(lower(tag), { label: tag, count: 0, unit: map.get(lower(tag))?.unit });
   const tagOptions = [...tagCounts.values()]
-    .sort((a, b) => Boolean(b.unit) - Boolean(a.unit) || b.count - a.count || a.label.localeCompare(b.label, 'zh-CN')).slice(0, 36)
+    .sort((a, b) => Boolean(b.unit) - Boolean(a.unit) || b.count - a.count || a.label.localeCompare(b.label, 'zh-CN'))
     .map(({ label, count, unit }) => ({ value: label, label, count, unit }));
   if (tagOptions.length) {
-    const tags = chipGroup('标签（可多选）', tagOptions, hasTag, (value) => {
+    const tagSearch = el('input', { class: 'input tag-search', type: 'search', placeholder: '搜索标签', 'aria-label': '模糊搜索标签' });
+    const tagBox = el('div', { class: 'tag-options chips' });
+    const ranges = rangePanel();
+    const tags = el('div', { class: 'filter-group tag-filter-group' },
+      el('h2', {}, '标签（可多选）'), tagSearch, tagBox, ranges,
+      el('p', { class: 'hint' }, '带单位的是数值标签，选中后可以按范围筛选。'));
+    let tagQuery = '';
+    const toggleTag = (value) => {
       if (hasTag(value)) {
         state.tags = state.tags.filter((tag) => lower(tag) !== lower(value));
         delete state.ranges[lower(value)];
       } else state.tags = [...state.tags, value];
-    });
-    const ranges = rangePanel();
-    tags.append(ranges);
-    if (tagOptions.some((option) => option.unit)) tags.append(el('p', { class: 'hint' }, '带单位的是数值标签，选中后可以按范围筛选。'));
+      commit();
+    };
+    const renderTags = () => {
+      const query = lower(tagQuery.trim());
+      const visible = tagOptions.filter((option) => !query || lower(option.label).includes(query));
+      tagBox.replaceChildren(...visible.map(({ value, label, count, unit }) => {
+        const button = el('button', { class: unit ? 'chip chip-range' : 'chip', type: 'button', 'aria-pressed': String(hasTag(value)), dataset: { value } },
+          label, unit ? el('span', { class: 'unit' }, `${count} · ${unit}`) : el('span', { class: 'count' }, count));
+        button.addEventListener('click', () => toggleTag(value));
+        return button;
+      }));
+    };
+    tagSearch.addEventListener('input', () => { tagQuery = tagSearch.value; renderTags(); });
+    tags.sync = () => {
+      tagBox.querySelectorAll('button[data-value]').forEach((button) => button.setAttribute('aria-pressed', String(hasTag(button.dataset.value))));
+      ranges.sync();
+    };
+    renderTags();
     parts.push(tags);
-    syncers.push(tags.sync, ranges.sync);
+    syncers.push(tags.sync);
   }
   const evidence = chipGroup('验证程度', index.taxonomy.evidence.map((item) => ({ value: item.id, label: item.name })),
     (value) => state.evidence === value, (value) => { state.evidence = state.evidence === value ? '' : value; });

@@ -426,7 +426,11 @@ body[data-page="home"] .site-header:not(.is-scrolled) { position: fixed; inset: 
 .cat-group[open] > .cat-group-summary::before { transform: rotate(90deg); }
 .cat-group-summary:hover { background: var(--accent-soft); color: var(--ink); }
 .cat-group-summary .count { margin-left: auto; font: italic 15px/1 var(--latin); opacity: .6; }
+.cat-group-select { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .cat-group-children { display: grid; gap: 2px; padding: 0 0 8px 14px; }
+.cat-group-select[aria-pressed="true"] { color: var(--accent); font-weight: 650; }
+.tag-filter-group .tag-search { margin-bottom: 10px; }
+.tag-options { max-height: 230px; overflow-y: auto; overscroll-behavior: contain; align-content: start; padding: 2px; scrollbar-width: thin; }
 .cat-nav a {
   display: flex; align-items: center; justify-content: space-between;
   padding: 8px 12px; border-radius: var(--radius-sm);
