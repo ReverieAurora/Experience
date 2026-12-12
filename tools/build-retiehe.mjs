@@ -98,7 +98,7 @@ const setups = {
   'pitfall-reactions': `const PITFALL_IDS = ${JSON.stringify(index.experience.filter(entry => entry.experienceType === 'pitfall').map(entry => entry.id))};`,
   'editor-read': `const CONTENT = ${JSON.stringify(content)};\nconst CONTENT_SHA = ${JSON.stringify(contentShas)};`,
   'editor-submissions': `const CONTENT = ${JSON.stringify(content)};\nconst CONTENT_SHA = ${JSON.stringify(contentShas)};\nconst INDEX = ${JSON.stringify({ taxonomy: index.taxonomy })};`,
-  'admin-submissions': `const SITE = ${JSON.stringify(site)};`,
+  'admin-submissions': `const SITE = ${JSON.stringify(site)}; const TAXONOMY = ${JSON.stringify(index.taxonomy)};`,
   'admin-dashboard': `const ADMIN_DASHBOARD = ${JSON.stringify(adminDashboard)};`,
 };
 const passwordHandlers = new Set(['auth-login', 'auth-password', 'api/admin/users.node', 'api/admin/users/import.node', 'api/admin/users/manage.node']);

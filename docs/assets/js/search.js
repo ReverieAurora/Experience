@@ -11,9 +11,10 @@ function buildItems(index) {
   return [
     ...index.experience.map((entry) => {
       const cat = category(index, entry.category);
+      const type = index.taxonomy.experienceTypes.find(t => t.id === entry.experienceType)?.name;
       return {
-        title: entry.title, detail: entry.summary, kind: cat ? `${cat.group} · ${cat.name}` : '经验',
-        href: recordUrl(entry.id), hay: [entry.title, entry.summary, cat?.name, cat?.group, ...entry.tags, entry.author, entry.text].join(' ').toLowerCase(),
+        title: entry.title, detail: entry.summary, kind: cat ? type + " · " + `${cat.group} · ${cat.name}` : '经验',
+        href: recordUrl(entry.id), hay: [type, entry.title, entry.summary, cat?.name, cat?.group, ...entry.tags, entry.author, entry.text].join(' ').toLowerCase(),
         weight: entry.title.toLowerCase(),
       };
     }),

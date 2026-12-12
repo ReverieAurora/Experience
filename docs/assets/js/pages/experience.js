@@ -2,6 +2,8 @@ import { $, el, category as findCategory, loadIndex, loadError, evidenceName, ra
 import { initShell } from '../shell.js?v=544ff4c';
 import { entryRow } from '../entries.js';
 
+import { counts as loadCounts } from '../reactions.js';
+
 initShell('experience');
 
 const decimal = /^-?(?:\d+\.?\d*|\.\d+)$/;
@@ -22,7 +24,8 @@ function parse(search) {
   const typeId = params.get('type') || '';
   const experienceType = index.taxonomy.experienceTypes?.some((item) => item.id === typeId) ? typeId : '';
   let group = cat?.group || params.get('group') || null;
-  if (!group && params.get('direction')) group = findCategory(index, params.get('direction'))?.group || null; // legacy links
+  const direction = params.get('direction');
+  if (!group && direction) group = index.taxonomy.directions.find(d => d.id === direction)?.name || findCategory(index,direction)?.group || null;
   if (group && !index.taxonomy.categories.some((item) => item.group === group)) group = null;
   const tags = [...new Set(params.getAll('tag').map((tag) => tag.trim().slice(0, 64)).filter(Boolean))];
   const map = rangeTagMap(index);
@@ -129,9 +132,7 @@ function chipGroup(title, options, isOn, toggle) {
 function navigate(next) {
   state = { ...next, q: state.q, function: '', evidence: '', tags: [], ranges: {} };
   clearTimeout(debounce);
-  const update = () => commit(true);
-  if (document.startViewTransition && !reducedMotion.matches) document.startViewTransition(update);
-  else update();
+  commit(true);
 }
 
 function parentCategory(key, label, count, selected, onSelect, children) {
@@ -145,7 +146,7 @@ function parentCategory(key, label, count, selected, onSelect, children) {
     panel.hidden = !open;
     arrow.setAttribute('aria-expanded', String(open));
     arrow.setAttribute('aria-label', `${open ? '收起' : '展开'}${label}`);
-    arrow.textContent = open ? '▾' : '▸';
+    arrow.textContent = '▸';
   };
   update(expanded);
   arrow.addEventListener('click', () => {
@@ -153,6 +154,7 @@ function parentCategory(key, label, count, selected, onSelect, children) {
     if (open) expandedExperienceNav.add(key);
     else expandedExperienceNav.delete(key);
     update(open);
+    if (open && !reducedMotion.matches) panel.animate([{height:'0px',opacity:0},{height:panel.scrollHeight+'px',opacity:1}],{duration:250,easing:'ease-out'});
   });
   return el('div', { class: 'cat-group' }, el('div', { class: 'cat-group-summary' }, select, arrow), panel);
 }
@@ -353,9 +355,7 @@ function buildSortControl() {
       if (mode.id === 'throws') {
         status.textContent = '正在读取次数…';
         try {
-          const response = await fetch('/api/pitfall-reactions.node.js', { cache: 'no-store' });
-          if (!response.ok) throw new Error();
-          const { counts } = await response.json();
+          const counts = await loadCounts();
           if (request !== sortRequest) return;
           if (!counts) throw new Error();
           throwCounts = counts;
@@ -410,17 +410,24 @@ function render() {
     ++sortRequest;
     if (state.experienceType !== 'pitfall' && sortId === 'throws') sortId = 'date-desc';
     sortHost?.replaceChildren(buildSortControl());
+    const top = $('#filters').scrollTop;
+    const drawerTop = $('#filter-body').scrollTop;
     buildFilters();
+    $('#filters').scrollTop = top;
+    $('#filter-body').scrollTop = drawerTop;
   }
   else syncers.forEach((sync) => sync());
 
   const typeName = index.taxonomy.experienceTypes?.find((item) => item.id === state.experienceType)?.name;
+  const path = [typeName,cat?.group || state.group,cat?.name].filter(Boolean);
   const title = cat ? cat.name : (state.group || typeName || '经验分享');
   $('#page-title').textContent = title;
   $('#scope-kicker').lastChild.textContent = cat ? ` 经验分享 · ${cat.group}` : (typeName ? ` 经验分享 · ${typeName}` : ' 经验分享');
   document.title = `${title === '经验分享' ? title : `${title} · 经验分享`} · 机你太美`;
-  $('#write-link').href = cat ? `./editor/#/collections/experience-${cat.id}/new` : './editor/';
+  $('#write-link').href = './editor/?new=experience&' + new URLSearchParams({ type: state.experienceType, group: state.group || '', category: cat?.id || '' });
 
+  const write = $('.write-btn');
+  if (write) write.href = $('#write-link').href;
   const problem = rangeProblem();
   const error = $('#range-error');
   if (error) error.textContent = problem;
@@ -429,12 +436,27 @@ function render() {
   const list = problem ? [] : sortList(pool.filter((entry) => matches(entry, words)));
   const back = serialize(state);
   const samples = list.filter((entry) => entry.sample).length;
-  $('#results-count').replaceChildren(el('b', {}, list.length), ' 篇经验', samples ? ` · 其中 ${samples} 篇示例` : '');
+  $('#results-count').replaceChildren(el('b', {}, list.length), ' 篇经验', path.length ? ' · ' + path.join(' / ') : '', samples ? ` · 其中 ${samples} 篇示例` : '');
   $('#active-filters').replaceChildren(...activePills());
 
   const results = $('#results');
   if (list.length) {
-    results.replaceChildren(...list.map((entry) => entryRow(index, entry, { words, back, showCategory: !cat })));
+    const positions = new Map([...results.children].map(row => [row.dataset.id,row.getBoundingClientRect().top]));
+    results.replaceChildren(...list.map(entry => entryRow(index,entry,{words,back,showCategory:!cat})));
+    const updateScores = () => {
+      results.querySelectorAll('[data-score]').forEach(node => {
+        node.textContent = '💩 ' + (throwCounts[node.dataset.score] || 0);
+      });
+    };
+    if (list.some(entry => entry.experienceType === 'pitfall')) {
+      loadCounts().then(values => { throwCounts = values; updateScores(); }).catch(() => {});
+    }
+    if (!reducedMotion.matches) for (const row of results.children) {
+      const before = positions.get(row.dataset.id);
+      const delta = before - row.getBoundingClientRect().top;
+      if (delta) row.animate([{transform:'translateY('+delta+'px)'},{transform:'none'}],{duration:360,easing:'cubic-bezier(.2,.8,.2,1)'});
+      else if (before == null) row.animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],210);
+    }
     return;
   }
   const filtered = back !== serialize({ ...state, experienceType: '', q: '', function: '', evidence: '', tags: [], ranges: {} });
@@ -455,8 +477,15 @@ toggle.addEventListener('click', () => {
   const open = $('#filters').dataset.open !== 'true';
   $('#filters').dataset.open = String(open);
   toggle.setAttribute('aria-expanded', String(open));
+  toggle.textContent = open ? '查看结果' : '筛选条件';
 });
 
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('#filters').dataset.open === 'true') toggle.click(); });
+$('#results').addEventListener('click', e => {
+  try {
+    if (e.target.closest('.entry')) sessionStorage.setItem('rfn.return',JSON.stringify({back:serialize(state),top:scrollY,sortId,opened:[...expandedExperienceNav]}));
+  } catch {}
+});
 // 排序控件挂在结果数旁边
 const sortHost = $('#sort-bar');
 
@@ -464,8 +493,23 @@ const sortHost = $('#sort-bar');
 try {
   index = await loadIndex();
   state = parse(location.search);
+  let restore;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('rfn.return'));
+    if (saved?.back === serialize(state) && document.referrer.includes('/record.html')) {
+      restore = saved;
+      saved.opened.forEach(k => expandedExperienceNav.add(k));
+      sortId = saved.sortId;
+      if (sortId === 'throws') throwCounts = await loadCounts().catch(() => ({}));
+    }
+    sessionStorage.removeItem('rfn.return');
+  } catch {}
   history.replaceState(null, '', `./experience.html${serialize(state) ? `?${serialize(state)}` : ''}`);
   render();
+  if (restore) requestAnimationFrame(() => scrollTo(0,restore.top));
+  addEventListener('pageshow',ev => {
+    if (ev.persisted) loadCounts().then(c => { throwCounts = c; render(); }).catch(()=>{});
+  });
   addEventListener('popstate', () => { state = parse(location.search); scopeKey = ''; render(); });
 } catch {
   $('#results-count').textContent = '';

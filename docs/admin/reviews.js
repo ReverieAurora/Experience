@@ -1,4 +1,4 @@
-import { $, el } from '../assets/js/core.js';
+import { $, el, loadIndex } from '../assets/js/core.js';
 
 const TOKEN_KEY = 'rfn.gh_token';
 let _token = '';
@@ -92,7 +92,19 @@ export function initReviews({ localPreview = false }) {
         const { submission } = await reviewRequest(reviewUrl(item.id));
         const entry = JSON.parse(submission.content);
         const { body: markdown, memberOwner, ...fields } = entry;
-        const labels = { category: '分类', function: '功能', tags: '标签', evidence: '验证程度', links: '相关链接',
+        if (fields.category) {
+          const {taxonomy,experience} = await loadIndex();
+          const cat = taxonomy.categories.find(c => c.id === fields.category);
+          const old = experience.find(i => i.path === submission.path);
+          const describe = (type,category) => [taxonomy.experienceTypes.find(t => t.id === type)?.name || type,
+            category?.group,category?.name].filter(Boolean).join(' / ');
+          fields.function = cat?.functions.find(f => f.id === fields.function)?.name || fields.function;
+          fields.classification = describe(fields.experienceType,cat);
+          if (old && (old.category !== fields.category || old.experienceType !== fields.experienceType))
+            fields.function = cat?.functions.find(f => f.id === fields.function)?.name || fields.function;
+          fields.classification = describe(old.experienceType,taxonomy.categories.find(c => c.id === old.category)) + ' → ' + fields.classification;
+        }
+        const labels = { classification:'文章归属', function: '功能', tags: '标签', evidence: '验证程度', links: '相关链接',
           season: '赛季', area: '领域', status: '状态', reuse: '复用说明', docs: '项目文档', repository: '仓库',
           kind: '类型', publisher: '来源', url: '资料链接', author: '作者', date: '日期' };
         const rows = Object.entries(labels).filter(([key]) => fields[key] != null && fields[key] !== '');

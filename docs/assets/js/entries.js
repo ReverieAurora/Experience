@@ -4,6 +4,8 @@ import { el, category, functionName, evidenceBadge, formatDate, metricText, pad,
 export function entryRow(index, entry, { words = [], back = '', showCategory = true } = {}) {
   const cat = category(index, entry.category);
   const facts = [];
+  const type = index.taxonomy.experienceTypes.find(t => t.id === entry.experienceType)?.name;
+  if (entry.experienceType === 'pitfall') facts.push(el('span',{dataset:{score:entry.id},title:'投掷次数'}));
   const fn = functionName(index, entry);
   if (fn) facts.push(el('span', {}, fn));
   const ranges = rangeValues(index, entry);
@@ -15,7 +17,7 @@ export function entryRow(index, entry, { words = [], back = '', showCategory = t
     .map((tag) => el('span', { class: 'tag' }, highlight(tag, words)));
   return el('a', { class: `entry${entry.pinned ? ' is-pinned' : ''}`, href: recordUrl(entry.id, back), dataset: { id: entry.id } },
     el('span', { class: 'no', 'aria-hidden': 'true' }, entry.pinned ? '📌' : `No.${pad(entry.no)}`),
-    showCategory && cat ? el('span', { class: 'cat' }, `${cat.group} · ${cat.name}`) : null,
+    el('span',{class:'cat'},[type,showCategory && cat?.group,showCategory && cat?.name].filter(Boolean).join(' · ')),
     el('div', {},
       el('h3', {}, entry.pinned ? el('span', { class: 'pin-badge', 'aria-label': '置顶' }, '置顶') : null, highlight(entry.title, words)),
       entry.summary ? el('p', { class: 'summary' }, highlight(entry.summary, words)) : null,

@@ -54,7 +54,7 @@
     })();
     (function () {
       var script = document.createElement('script');
-      script.src = new URL('/admin/admin-bundle.node.js?rev=e05890e', location.origin).href;
+      script.src = new URL('/admin/admin-bundle.node.js?rev=d6ac676', location.origin).href;
       script.onerror = function () {
         window.__rfnAdminBoot.fail('后台脚本请求失败：' + script.src);
       };
@@ -153,9 +153,9 @@
     <section class="panel" aria-labelledby="taxonomy-title">
       <div class="panel-head">
         <h2 id="taxonomy-title">内容分类</h2>
-        <a class="btn btn-quiet btn-sm" href="/editor/" target="_blank" rel="noopener" id="taxonomy-edit">在编辑器中修改 ↗</a>
+        <a class="btn btn-quiet btn-sm" href="/editor/?settings=1" target="_blank" rel="noopener" id="taxonomy-edit">在编辑器中修改 ↗</a>
       </div>
-      <p class="panel-desc">分类决定经验按什么结构归档。在编辑器后台「站点设置 → 分类与参数」里增删；改完保存后会自动重新构建索引，约一分钟后生效。</p>
+      <p class="panel-desc">分类决定经验按什么结构归档。在编辑器后台「分类与参数」里增删；改完保存后会自动重新构建索引，约一分钟后生效。</p>
       <div id="taxonomy-list" class="taxonomy-list"><span class="panel-loading" data-admin-loading role="status"><span class="loading-spinner" aria-hidden="true"></span>读取分类…</span></div>
     </section>
   </main>

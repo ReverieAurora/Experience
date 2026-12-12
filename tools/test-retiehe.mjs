@@ -67,6 +67,10 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
   }
   await assert.rejects(stat(join(out, 'content')));
   await assert.rejects(stat(join(out, 'data/index.json')));
+  for (const path of ['assets/js/reactions.js', 'assets/js/pitfall.js','assets/js/markdown.js','editor/app.js']) {
+    const check = spawnSync(process.execPath,['--input-type=module','--check'],{input:await readFile(join(out,path)), encoding:'utf8'});
+    assert.equal(check.status,0,path + check.stderr);
+  }
   await stat(join(out, 'editor/vendor/vditor/dist/index.min.js'));
   await stat(join(out, 'editor/vendor/vditor/dist/js/i18n/zh_CN.js'));
   await stat(join(out, 'account/password.html'));
@@ -89,7 +93,7 @@ test('admin dashboard emits root-relative module assets that exist in the deploy
   assert.match(adminHtml, /href="\/admin\/admin\.css"/);
   assert.match(adminHtml, /window\.__rfnAdminBoot\s*=\s*\{/);
   assert.match(adminHtml, /后台脚本未启动，请检查 \/admin\/admin-bundle\.node\.js/);
-  assert.match(adminHtml, /new URL\('\/admin\/admin-bundle\.node\.js\?rev=e05890e', location\.origin\)/);
+  assert.match(adminHtml, /new URL\('\/admin\/admin-bundle\.node\.js\?rev=[0-9a-f]{7}', location\.origin\)/);
   assert.doesNotMatch(adminHtml, /src="\/admin\/admin-bundle\.node\.js"/);
   for (const path of ['admin/admin.js', 'admin/accounts.js', 'admin/admin.css', 'admin/admin-bundle.node.js']) await stat(join(out, path));
 });
@@ -230,7 +234,7 @@ test('first-load auth and module fetching are deduplicated across the site shell
   assert.match(core, /sessionStorage\.getItem\('rfn\.site'\)/);
   assert.match(await readFile(join(root, 'docs/assets/css/site.css'), 'utf8'), /auth-pending::before/);
   const admin = await readFile(join(root, 'docs/admin/index.html'), 'utf8');
-  assert.match(admin, /new URL\('\/admin\/admin-bundle\.node\.js\?rev=e05890e', location\.origin\)/);
+  assert.match(admin, /new URL\('\/admin\/admin-bundle\.node\.js\?rev=[0-9a-f]{7}', location\.origin\)/);
   assert.doesNotMatch(admin, /modulepreload[^>]*\/admin\/(?:admin|accounts)\.js/);
 });
 
@@ -485,4 +489,34 @@ test('pitfall reactions count distinct throws and restrict eligible articles', a
   assert.equal((await call('P1', first.replace('abc', 'def'))).count, 2);
   assert.equal((await call('P2')).count, 0);
   assert.deepEqual((await call()).counts, { P1: 2 });
+});
+
+
+test('batch totals survive retries, preserve old throws and reject invalid sizes', async () => {
+  const source = (await readFile(join(out, 'api/pitfall-reactions.node.js'), 'utf8'))
+    .replace(/const PITFALL_IDS = .*?;/, 'const PITFALL_IDS = ["P3"];');
+  const token = await (await signingFns()).signToken({ gh:'teamtwo', aud:'__Host-fn_session', e:Date.now()+60000 },secret);
+  new MockDatabase('pitfall-reactions').push('throws_P3','legacy');
+  async function post(count, status = 200) {
+    const res = createResponse();
+    await runRoute(source,{method:'POST', query:{id:'P3'},cookies:{'__Host-fn_session':token},
+      headers:{origin:env.PUBLIC_URL},body:{batchId:'23456789-1234-4234-8234-123456789abc',count}},res);
+    assert.equal(res.statusCode,status,res.body);
+    return JSON.parse(res.body).count;
+  }
+  for (const n of [0,-1,1.2,501,'10',null]) await post(n,400);
+  assert.equal(await post(500),501);
+  assert.equal(await post(500),501);
+  await post(1,409);
+});
+
+test('new experience submissions require a valid type and matching category', async () => {
+  const source = await readFile(join(out,'editor/submissions.node.js'),'utf8');
+  const token = await (await signingFns()).signToken({gh:'teamtwo',aud:'__Host-fn_session',e:Date.now()+60000},secret);
+  for (const [experienceType,category,status] of [['missing','motor',409],['pitfall','hardware',409],['practice','motor',201]]) {
+    const res = createResponse();
+    await runRoute(source,{method:'POST',query:{},cookies:{'__Host-fn_session':token},headers:{origin:env.PUBLIC_URL},
+      body:{path:'content/experience/motor/test-practice.json',entry:{title:'实操',experienceType,category,body:'测试'}}},res);
+    assert.equal(res.statusCode,status,res.body);
+  }
 });

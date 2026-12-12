@@ -123,17 +123,24 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
   }
 
   const experience = [];
-  for (const category of taxonomy.categories || []) {
-    const functions = new Set((category.functions || []).map((item) => item.id));
-    for (const file of await listContent(join(contentRoot, 'experience', category.id))) {
+  // Published URLs and approval ownership use the original file path even after reclassification.
+  const folders = new Set(taxonomy.categories.map(c => c.id));
+  for (const dir of await readdir(join(contentRoot, 'experience'), { withFileTypes: true })) {
+    if (dir.isDirectory() && /^[\w-]+$/.test(dir.name)) folders.add(dir.name);
+  }
+  for (const folder of folders) {
+    for (const file of await listContent(join(contentRoot, 'experience', folder))) {
       const entry = await load(file);
       if (!entry) continue;
       const { data } = entry;
+      const category = taxonomy.categories.find(c => c.id === (data.category || folder));
+      if (!category) throw new Error(file + ' 分类不存在');
+      const functions = new Set((category.functions || []).map(item => item.id));
       if (!directions.has(category.direction || category.group) && ![...directions.values()].some((item) => item.name === category.group)) warn(file, `方向「${category.group}」未在 directions 中定义`);
       if (data.function && !functions.has(data.function)) warn(file, `功能 "${data.function}" 不在「${category.name}」的分类配置中`);
       if (data.evidence && !evidenceIds.has(data.evidence)) warn(file, `验证程度 "${data.evidence}" 未定义`);
       const experienceType = text(data.experienceType) || defaultExperienceType;
-      if (!experienceTypes.has(experienceType)) warn(file, `经验类型 "${experienceType}" 未定义，已使用 ${defaultExperienceType}`);
+      if (!experienceTypes.has(experienceType)) throw new Error(file + ' 经验类型未定义 ' + experienceType);
       const { tags, values } = readTags(file, data.tags);
       const body = plain(data.body);
       experience.push({

@@ -64,7 +64,13 @@ async function createSubmission({ user, path, entry, baseSha, baseEntry, index }
     if (url?.protocol !== 'https:' || url.username || url.password) throw submissionError('请填写有效的 HTTPS 资料链接。', 400);
   }
   if (path.startsWith('content/experience/')) {
-    const category = index.taxonomy.categories.find(item => item.id === path.split('/')[2]);
+    const folder = path.split('/')[2];
+    const category = index.taxonomy.categories.find(item => item.id === (entry.category || folder));
+    const types = index.taxonomy.experienceTypes || [];
+    entry.experienceType ||= baseEntry?.experienceType || types[0]?.id || 'selection';
+    if ((!baseEntry && category?.id !== folder) || !types.some(t => t.id === entry.experienceType)) {
+      throw submissionError('经验类型或分类已更新，请重新选择。', 409);
+    }
     if (!category || (entry.function && !category.functions?.some(item => item.id === entry.function))) {
       throw submissionError('分类或功能已更新，请刷新编辑器后重试。', 409);
     }

@@ -1,4 +1,6 @@
-export function mountReaction(article, id) {
+import { counter } from './reactions.js';
+
+export async function mountReaction(article, id) {
   const host = document.createElement('div');
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
@@ -124,7 +126,12 @@ export function mountReaction(article, id) {
 
   .poop-btn { cursor:pointer; bottom: max(32px, env(safe-area-inset-bottom)); }
   [role=status] { position:fixed; right:24px; bottom:108px; background:white; color:#333; z-index:51; }
-  @media (max-width:600px) { .poop-btn { right:16px; } }
+  @media (max-width:800px) {
+    .poop-btn { right:16px; bottom:calc(84px + env(safe-area-inset-bottom)); }
+    [role=status] { bottom:158px; }
+    .tip { display:none; }
+  }
+  :host-context([data-theme=night]) .poop-btn { background:#eee6d9; border-color:#806955 }
   @media (prefers-reduced-motion:reduce) { * { animation:none!important; transition:none!important; } }
 </style>
 <button class="poop-btn" id="poopBtn" aria-label="投喂大便">
@@ -219,7 +226,9 @@ export function mountReaction(article, id) {
   const btn = root.getElementById('poopBtn');
   const badge = root.getElementById('badge');
 
-  let count = 0;
+  let lastLaunch = -Infinity, lastShake = -Infinity, watching = 0, flight = 0;
+  let pointer;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
   const rnd = (a, b) => a + Math.random() * (b - a);
   const restart = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
@@ -246,6 +255,7 @@ export function mountReaction(article, id) {
     const dur = rnd(700, 880);
     const spin = rnd(360, 540) * (Math.random() < .5 ? -1 : 1);
 
+    const seq = ++flight;
     const head = poopSvg();
     place(head, sx, sy, 0, .45);
     stage.appendChild(head);
@@ -255,9 +265,16 @@ export function mountReaction(article, id) {
       const p = Math.min(1, (now - t0) / dur), e = p * p, u = 1 - e;
       const x = u * u * sx + 2 * u * e * cx + e * e * tx;
       const y = u * u * sy + 2 * u * e * cy + e * e * ty;
+      if (seq === flight) { watching = now + 1100; look({clientX:x,clientY:y},true); }
       place(head, x, y, spin * e, .45 + .55 * e);
       if (p < 1) requestAnimationFrame(frame);
-      else { head.remove(); splat(tx, ty); }
+      else {
+        head.remove();
+        if (reduced.matches) return;
+        splat(tx,ty);
+        restart(badge,'bump');
+        setTimeout(() => { if (seq === flight) { watching = 0; pointer ? look(pointer) : rest(); } },1100);
+      }
     });
   }
 
@@ -298,7 +315,10 @@ export function mountReaction(article, id) {
       html += `<ellipse class="gloss" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${(R * rx).toFixed(1)}" ry="${(R * ry).toFixed(1)}" transform="rotate(${rot} ${cx.toFixed(1)} ${cy.toFixed(1)})"/>`;
     }
     wrap.innerHTML = html + '</svg>';
+    const stains = stage.querySelectorAll('.splat');
+    if (stains.length >= 6) stains[0].remove();
     stage.appendChild(wrap);
+    wrap.querySelector('svg').animate([{transform:'scale(.36) rotate(9deg)'},{transform:'scale(1.1) rotate(-2deg)',offset:.58},{transform:'scale(1)'}],350);
     setTimeout(() => wrap.remove(), 3100);
 
     const ring = document.createElement('i');
@@ -308,7 +328,9 @@ export function mountReaction(article, id) {
     once(ring, () => ring.remove());
 
     for (let i = 0; i < 18; i++) spawn(x, y);
-    article.animate([[0,0],[-6,4],[5,-5],[-4,3],[3,-2],[0,0]].map(([x,y]) => ({ transform: `translate(${x}px,${y}px)` })), 320);
+    if (performance.now() - lastShake < 300) return;
+    lastShake = performance.now();
+    article.animate([[0,0],[-3,2],[2,-2],[-1,1],[1,0],[0,0]].map(([x,y]) => ({ transform: `translate(${x}px,${y}px)` })), 320);
   }
 
   const parts = [];
@@ -360,11 +382,13 @@ export function mountReaction(article, id) {
   }
 
   /* 鼠标靠近时眼睛跟着转，悬停时身体朝鼠标倾斜 */
-  const look = (e) => {
+  const look = (e, tracking = false) => {
+    if (reduced.matches) return;
+    if (!tracking) { pointer=e; if (performance.now() < watching) return; }
     const r = btn.getBoundingClientRect();
     const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
     const d = Math.hypot(dx, dy) || 1;
-    const k = Math.max(0, Math.min(1, 1 - (d - r.width / 2) / 220));
+    const k = tracking ? 1 : Math.max(0, Math.min(1, 1 - (d - r.width / 2) / 220));
     const ux = dx / d, uy = dy / d;
     const s = btn.style;
     s.setProperty('--px', (ux * 2.4 * k).toFixed(2) + 'px');
@@ -374,43 +398,34 @@ export function mountReaction(article, id) {
     s.setProperty('--lean', Math.max(-9, Math.min(9, dx / 3.4)).toFixed(2) + 'deg');
   };
   const rest = () => {
+    pointer = null;
     for (const p of ['--px', '--py', '--lx', '--ly']) btn.style.setProperty(p, '0px');
     btn.style.setProperty('--lean', '0deg');
   };
   addEventListener('pointermove', look);
   document.documentElement.addEventListener('pointerleave', rest);
 
-  const endpoint = '/api/pitfall-reactions.node.js?id=' + encodeURIComponent(id);
   const status = root.querySelector('[role=status]');
-  async function sync(requestId) {
-    const response = await fetch(endpoint, {
-      cache: 'no-store',
-      ...(requestId && { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestId }), keepalive: true }),
-    });
-    if (!response.ok) throw new Error('计数请求失败');
-    const data = await response.json();
-    if (!Number.isSafeInteger(data.count)) throw new Error('无效计数');
-    count = Math.max(count, data.count);
-    badge.textContent = count || '';
-    btn.setAttribute('aria-label', `扔大便，已投掷 ${count} 次`);
-    status.textContent = '';
-  }
-  sync().catch(() => { status.textContent = '暂时无法读取次数'; });
-  btn.addEventListener('click', async () => {
-    const requestId = crypto.randomUUID();
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      restart(btn, 'launch');
-      throwPoop();
+  const increment = await counter(id,(value,message) => {
+    if (value !== null) {
+      badge.textContent = value || '';
+      btn.setAttribute('aria-label','扔大便，已投掷 ' + value + ' 次');
     }
-    try {
-      await sync(requestId).catch(() => sync(requestId));
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        restart(badge, 'bump');
-        plusOne();
-      }
-    } catch {
-      status.textContent = '投掷次数未确认，请刷新查看';
-    }
+    if (message !== undefined) status.textContent = message;
+  });
+  btn.addEventListener('click', () => {
+    increment();
+    const now = performance.now();
+    if (reduced.matches || now - lastLaunch < 100 || stage.querySelectorAll('.poop').length >= 8) return;
+    lastLaunch = now;
+    restart(btn,'launch');
+    const box = btn.getBoundingClientRect();
+    const ring = document.createElement('i');
+    ring.className = 'ring';
+    ring.style.cssText = 'width:36px;height:36px;left:'+(box.left+14)+'px;top:'+(box.top+14)+'px';
+    stage.append(ring);
+    once(ring,()=>ring.remove());
+    plusOne();
+    throwPoop();
   });
 }

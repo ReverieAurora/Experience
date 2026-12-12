@@ -13,7 +13,7 @@ function header(page) {
   const searchButton = el('button', { class: 'icon-btn', type: 'button', 'data-search': '', 'aria-label': '搜索（Ctrl K）' },
     svg(icons.search), el('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K'));
   const themeButton = el('button', { class: 'icon-btn theme-btn', type: 'button', 'aria-label': '切换深浅色' }, svg(icons.moon), svg(icons.sun));
-  const write = el('a', { class: 'btn btn-sm write-btn', href: '/editor/', target: '_blank', rel: 'noopener', 'aria-label': '写经验' }, svg(icons.pen), el('span', {}, '写经验'));
+  const write = el('a', { class: 'btn btn-sm write-btn', href: '/editor/?new=experience', target: '_blank', rel: 'noopener', 'aria-label': '写经验' }, svg(icons.pen), el('span', {}, '写经验'));
   const adminBtn = el('a', { class: 'btn btn-sm admin-btn', href: '/admin/', 'aria-label': '管理后台', hidden: true }, '管理后台');
   loadSite().then((site) => { if (site?.admin) adminBtn.hidden = false; });
   return el('div', { class: 'wrap header-inner' },
@@ -98,7 +98,7 @@ function initTheme() {
     root.style.setProperty('--theme-origin', `${x}px ${y}px`);
     root.style.setProperty('--theme-radius', `${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px`);
     root.classList.add('theme-switching');
-    document.startViewTransition(() => setTheme(next)).finished.finally(() => root.classList.remove('theme-switching'));
+    document.startViewTransition(() => setTheme(next)).finished.catch(() => {}).finally(() => root.classList.remove('theme-switching'));
   });
 }
 
@@ -138,10 +138,29 @@ export function initShell(page) {
   document.body.prepend(el('div', { class: 'ambient', 'aria-hidden': 'true' }));
   const headerNode = $('.site-header');
   headerNode.replaceChildren(header(page));
+  // Share a named title across list/detail navigation, including browser Back.
+  const matchTitle = (url) => {
+    document.querySelectorAll('[data-transition-title]').forEach(n => { n.style.viewTransitionName=''; delete n.dataset.transitionTitle; });
+    if (!url) return;
+    const target = new URL(url);
+    const id = target.searchParams.get('id');
+    const title = page === 'record' ? document.querySelector('.article-head h1') :
+      id && document.querySelector('.entry[data-id="'+CSS.escape(id)+'"] h3');
+    if (title) { title.dataset.transitionTitle=''; title.style.viewTransitionName='article-title'; }
+  };
+  addEventListener('pageswap',e => { if (e.viewTransition) matchTitle(e.activation?.entry.url); });
+  addEventListener('pagereveal',e => {
+    if (e.viewTransition) matchTitle(window.navigation?.activation?.from?.url);
+  });
   $('.site-footer')?.replaceChildren(footer());
   initTheme();
   initSearch();
   initSpotlight();
+  try {
+    if (Object.keys(localStorage).some(key => key.startsWith('rfn.throws.') && key.includes('.batch.'))) {
+      import('./reactions.js').catch(() => {});
+    }
+  } catch {}
   const onScroll = () => headerNode.classList.toggle('is-scrolled', scrollY > 12);
   addEventListener('scroll', onScroll, { passive: true });
   onScroll();
@@ -162,7 +181,7 @@ export function layoutToggle(collection) {
   for (const button of buttons) {
     button.addEventListener('click', () => {
       const update = () => apply(button.dataset.view);
-      if (document.startViewTransition && !reducedMotion.matches) document.startViewTransition(update);
+      if (document.startViewTransition && !reducedMotion.matches) document.startViewTransition(update).ready.catch(() => {});
       else update();
       savePreference(key, button.dataset.view);
     });

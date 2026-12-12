@@ -185,6 +185,13 @@ createServer(async (request, response) => {
       const base = edits.has(key) ? edits.get(key) : await readFile(join(docsRoot, key)).catch(() => null);
       const baseEntry = base ? JSON.parse(base.toString('utf8')) : null;
       if (baseEntry && (!admin && baseEntry.memberOwner !== owner)) return sendJson(response, { error: '只能修改自己发布的文章。' }, 403);
+      if (key.startsWith('content/experience/')) {
+        const taxonomy = JSON.parse((edits.get('content/taxonomy.json') ?? await readFile(join(docsRoot,'content/taxonomy.json'))).toString());
+        const folder = key.split('/')[2];
+        const cat = taxonomy.categories.find(c => c.id === (body.entry?.category || folder));
+        if (!cat || (!base && cat.id !== folder) || (body.entry?.experienceType && !taxonomy.experienceTypes.some(t => t.id === body.entry.experienceType)))
+          return sendJson(response,{error:'经验类型或分类已更新，请重新选择。'},409);
+      }
       const currentSha = base ? createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${base.length}\0`), base])).digest('hex') : '';
       if ((body.baseSha || '') !== currentSha) return sendJson(response, { error: '文章版本已变化，请刷新后重试。' }, 409);
       const entry = body.entry;
@@ -258,13 +265,15 @@ createServer(async (request, response) => {
     }
     if (path === 'api/pitfall-reactions.node.js') {
       const id = url.searchParams.get('id');
-      if (!id) return sendJson(response, { counts: Object.fromEntries([...previewThrows].map(([key, ids]) => [key, ids.size])) });
-      const ids = previewThrows.get(id) || new Set();
+      const total = values => [...values.values()].reduce((sum,n) => sum + n,0);
+      if (!id) return sendJson(response, { counts: Object.fromEntries([...previewThrows].map(([key, ids]) => [key, total(ids)])) });
+      const ids = previewThrows.get(id) || new Map();
       if (request.method === 'POST') {
-        ids.add((await readJson(request)).requestId);
+        const { batchId, count, requestId } = await readJson(request);
+        if (!ids.has(batchId || requestId)) ids.set(batchId || requestId, count ?? 1);
         previewThrows.set(id, ids);
       }
-      return sendJson(response, { count: ids.size });
+      return sendJson(response, { count: total(ids) });
     }
     if (['data/index.json', 'data/index.node.js'].includes(path)) {
       const { index, warnings } = await buildIndex({

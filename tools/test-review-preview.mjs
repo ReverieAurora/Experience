@@ -43,5 +43,24 @@ try {
   const ownRejected = await (await fetch(origin + `/editor/submissions.node.js?id=${second.id}`)).json();
   assert.equal(ownRejected.submission.status, 'rejected');
   assert.equal(ownRejected.submission.reviewNote, '请补充资料来源。');
+  const path = 'content/experience/motor/flow-pitfall.json';
+  const draft = { title:'投掷流程', category:'motor', experienceType:'pitfall', tags:[], body:'## 排查过程' };
+  const [,pit] = await request('/editor/submissions.node.js',{path,entry:draft,baseSha:''});
+  async function publish(id) {
+    await request('/auth/login.node.js',{username:'local-test',password:'preview-only'});
+    assert.equal((await request('/admin/submissions.node.js?id='+id,{status:'approved',token:'local_preview_publish'},'PATCH'))[0],200);
+    return (await (await fetch(origin+'/data/index.node.js')).json()).experience.find(item=>item.path===path);
+  }
+  const first = await publish(pit.id);
+  assert.equal(first.experienceType,'pitfall');
+  assert.equal(first.directionId,'mechanical');
+  await request('/auth/login.node.js',{username:'preview-member',password:'preview-only'});
+  const current = await (await fetch(origin+'/editor/read.node.js?path='+encodeURIComponent(path))).json();
+  const [movedStatus,moved] = await request('/editor/submissions.node.js',{path,baseSha:current.sha,entry:{...draft,category:'control',experienceType:'practice'}});
+  assert.equal(movedStatus,201,JSON.stringify(moved));
+  const revised = await publish(moved.id);
+  assert.equal(revised.id,first.id);
+  assert.equal(revised.directionId,'control');
+  assert.equal(revised.experienceType,'practice');
   console.log('Local preview end-to-end passed: queue, unpublished draft, approval publication, idempotent retry, rejection reason.');
 } finally { child.kill(); }

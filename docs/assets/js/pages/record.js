@@ -39,7 +39,7 @@ function tableOfContents(prose) {
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
-        links.forEach((link) => link.classList.toggle('is-active', link.hash === `#${entry.target.id}`));
+        links.forEach((link) => link.classList.toggle('is-active', decodeURIComponent(link.hash.slice(1)) === entry.target.id));
       }
     }, { rootMargin: '-15% 0px -70% 0px' });
     headings.forEach((heading) => observer.observe(heading));
@@ -88,11 +88,14 @@ function renderExperience(index, entry, data) {
     entry.date ? el('time', { datetime: entry.date }, formatDate(entry.date)) : null,
     entry.words ? el('span', {}, `约 ${Math.max(1, Math.round(entry.words / 400))} 分钟读完`) : null,
   ];
+  article.dataset.type = entry.experienceType;
+  const typeQuery = 'type='+encodeURIComponent(entry.experienceType);
   const head = el('header', { class: 'article-head rise' },
     el('nav', { class: 'crumbs', 'aria-label': '位置' },
       el('a', { href: './experience.html' }, '经验分享'), el('span', { 'aria-hidden': 'true' }, '/'),
-      el('a', { href: `./experience.html?group=${encodeURIComponent(cat.group)}` }, cat.group), el('span', { 'aria-hidden': 'true' }, '/'),
-      el('a', { href: `./experience.html?category=${encodeURIComponent(cat.id)}` }, cat.name)),
+      el('a',{href:'./experience.html?'+typeQuery},experienceType),el('span',{},'/'),
+      el('a', { href: `./experience.html?${typeQuery}&group=${encodeURIComponent(cat.group)}` }, cat.group), el('span', { 'aria-hidden': 'true' }, '/'),
+      el('a', { href: `./experience.html?${typeQuery}&category=${encodeURIComponent(cat.id)}` }, cat.name)),
     el('h1', {}, entry.title),
     entry.summary ? el('p', { class: 'lead' }, entry.summary) : null,
     el('div', { class: 'meta-row' }, meta));
@@ -106,15 +109,22 @@ function renderExperience(index, entry, data) {
 
   const links = (data.links || []).map((link) => ({ label: link.label || link.url, href: safeHttps(link.url) })).filter((link) => link.href);
   const related = index.experience
-    .filter((other) => other.id !== entry.id && other.category === entry.category)
-    .map((other) => ({ other, score: other.tags.filter((tag) => entry.tags.includes(tag)).length + (other.function === entry.function ? 1 : 0) }))
+    .filter((other) => other.id !== entry.id && other.directionId === entry.directionId)
+    .map((other) => ({ other, score: (other.category === entry.category ? 3 : 0) + other.tags.filter((tag) => entry.tags.includes(tag)).length + (other.function === entry.function ? 1 : 0) }))
     .sort((a, b) => b.score - a.score).slice(0, 3).map(({ other }) => entryRow(index, other, { showCategory: false }));
 
   const foot = el('div', { class: 'article-foot' },
-    entry.tags.length ? el('div', { class: 'chips' }, entry.tags.map((tag) => el('a', { class: 'chip', href: `./experience.html?category=${encodeURIComponent(cat.id)}&tag=${encodeURIComponent(tag)}` }, `#${tag}`))) : null,
+    entry.tags.length ? el('div', { class: 'chips' }, entry.tags.map((tag) => el('a', { class: 'chip', href: `./experience.html?${typeQuery}&category=${encodeURIComponent(cat.id)}&tag=${encodeURIComponent(tag)}` }, `#${tag}`))) : null,
     links.length ? el('div', {}, el('h2', { class: 'kicker', style: 'margin-bottom: 12px' }, '相关链接'),
       el('div', { class: 'link-list' }, links.map((link) => el('a', { href: link.href, target: '_blank', rel: 'noopener' }, el('span', {}, link.label), el('span', { 'aria-hidden': 'true' }, '↗'))))) : null);
 
+  const position = index.experience.indexOf(entry);
+  const adjacent = el('nav',{class:'adjacent','aria-label':'相邻经验'});
+  for (const [offset,label] of [[-1,'← 上一篇'],[1,'下一篇 →']]) {
+    const item = index.experience[position+offset];
+    if (item) adjacent.append(el('a',{href:'./record.html?'+new URLSearchParams({id:item.id,back:String(back)})},el('small',{},label),item.title));
+  }
+  foot.append(adjacent);
   const aside = el('aside', { class: 'article-aside', 'aria-label': '文章工具' },
     tableOfContents(prose),
     el('div', { class: 'aside-actions' },
@@ -124,9 +134,14 @@ function renderExperience(index, entry, data) {
 
   article.replaceChildren(head, el('div', { class: 'article-wrap' },
     el('div', {}, specs.length ? el('dl', { class: 'specs' }, specs) : null, prose, foot,
-      related.length ? el('section', { class: 'related' }, el('h2', {}, `更多${cat.name}经验`), el('div', { class: 'entry-list' }, related)) : null),
+      related.length ? el('section', { class: 'related' }, el('h2', {}, `更多${cat.group}经验`), el('div', { class: 'entry-list' }, related)) : null),
     aside));
   reveal([prose, foot, ...related]);
+  if (article.querySelector('[data-score]')) {
+    import('../reactions.js').then(m=>m.counts()).then(values=>{
+      article.querySelectorAll('[data-score]').forEach(node=>{ node.textContent = '💩 '+(values[node.dataset.score] || 0); });
+    }).catch(()=>{});
+  }
 }
 
 function renderProject(index, entry, data) {
@@ -163,6 +178,26 @@ try {
     if (entry.category) renderExperience(index, entry, data);
     else renderProject(index, entry, data);
     trackProgress();
+    for (const image of article.querySelectorAll('.prose img')) {
+      const open = () => {
+        const zoom = el('dialog',{class:'image-zoom','aria-label':image.alt || '图片预览'},image.cloneNode());
+        document.body.append(zoom);
+        zoom.onclick = () => zoom.close();
+        zoom.onclose = () => zoom.remove();
+        zoom.showModal();
+      };
+      image.tabIndex=0; image.setAttribute('role','button'); image.onclick=open;
+      image.onkeydown=ev=>{if(ev.key==='Enter') open();};
+    }
+    for (const pre of article.querySelectorAll('pre')) {
+      const code = pre.textContent;
+      const copy = el('button',{class:'code-copy',onclick:async () => {
+        try { await navigator.clipboard.writeText(code); copy.textContent='已复制'; }
+        catch { copy.textContent='请手动复制'; }
+        setTimeout(()=>copy.textContent='复制',1600);
+      }},'复制');
+      pre.before(copy);
+    }
     if (entry.category && entry.experienceType === 'pitfall') {
       import('../pitfall.js').then(({ mountReaction }) => mountReaction(article, entry.id))
         .catch(error => console.error('投掷按钮加载失败', error));

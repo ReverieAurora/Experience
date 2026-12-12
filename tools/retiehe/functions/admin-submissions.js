@@ -24,6 +24,14 @@ async function approveSubmission(item, admin, token) {
   if (github.login.toLowerCase() !== admin.gh.toLowerCase()) throw submissionError('GitHub 授权账号与管理员会话不一致。', 401);
   const path = validContentPath(item.path);
   if (!path || path !== item.path) throw submissionError('稿件路径已失效，不能发布。', 400);
+  if (path.startsWith('content/experience/')) {
+    const entry = JSON.parse(item.content);
+    const category = TAXONOMY.categories.find(c => c.id === (entry.category || path.split('/')[2]));
+    if (!category || (entry.function && !category.functions.some(f => f.id === entry.function)) ||
+        (entry.experienceType && !TAXONOMY.experienceTypes.some(t => t.id === entry.experienceType))) {
+      throw submissionError('稿件分类已变更，请驳回并重新选择。', 409);
+    }
+  }
   const url = githubContentUrl(path);
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'robotics-field-notes' };
   const content = utf8ToB64(item.content);

@@ -16,7 +16,7 @@ function projectCard(project) {
   if (!links.length) links.push(el('span', { class: 'muted' }, project.sample ? '示例卡片 · 未绑定项目资料' : '暂未提供公开资料链接'));
   return el('article', { class: 'card spot' },
     el('div', { class: 'card-top' },
-      el('span', {}, [project.season, project.area].filter(Boolean).join(' · ') || '项目'),
+      el('span', {}, [project.season, project.area,project.date?.slice(0,10)].filter(Boolean).join(' · ') || '项目'),
       el('span', { class: 'chips' },
         project.sample ? el('span', { class: 'badge', 'data-level': 'sample' }, '示例') : null,
         project.status ? el('span', { class: 'badge', 'data-level': project.status === '可接手' ? 'bench' : '' }, project.status) : null)),

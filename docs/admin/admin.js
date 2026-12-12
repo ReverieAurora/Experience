@@ -91,7 +91,10 @@ async function loadStats() {
         el('div', {}, el('dt', {}, '本周新增'), el('dd', {}, newThisWeek + ' 篇')),
       ),
       el('h3', { class: 'panel-sub' }, '经验类型分布'),
-      el('dl', { class: 'status-list' }, ...typeCounts.entries().map(([name, count]) => el('div', {}, el('dt', {}, name), el('dd', {}, count + ' 篇')))),
+      el('dl', { class: 'status-list' }, ...[...typeCounts.entries()].map(([name, count]) => el('div', {}, el('dt', {}, name), el('dd', {}, count + ' 篇')))),
+      el('h3',{class:'panel-sub'},'经验方向分布'),
+      el('dl',{class:'status-list'},index.taxonomy.directions.map(dir => el('div',{},
+        el('dt',{},dir.name),el('dd',{},index.experience.filter(e => e.directionId === dir.id).length+' 篇')))),
       el('h3', { class: 'panel-sub' }, '贡献排名（经验篇数）'),
       el('dl', { class: 'status-list' },
         ...authorRows.map(([author, count]) =>
@@ -196,3 +199,41 @@ async function loadTaxonomy() {
     });
   }
 })();
+
+
+// Keep forms mounted when changing panels so edits and upload selections survive.
+const sections = [
+  ['overview','数据概览','.console-grid-3'],
+  ['reviews','投稿审核','.review-panel'],
+  ['content','分类与参数','[aria-labelledby="taxonomy-title"]'],
+  ['members','成员管理','.account-tools,.account-panel'],
+  ['sync','站点同步','.console-grid-single'],
+];
+const nav = el('nav',{class:'console-nav','aria-label':'后台工作区'});
+const panels = el('div',{class:'console-panels'});
+const workspace = el('div',{class:'console-workspace'},nav,panels);
+for (const [id,label,selector] of sections) {
+  nav.append(el('a',{href:'#'+id},label));
+  const section = el('div',{id},...document.querySelectorAll('#main > '+selector));
+  panels.append(section);
+}
+const reviewLink = nav.querySelector('[href="#reviews"]');
+const reviewCount = $('#review-count');
+const syncReviewCount = () => {
+  const n = Number(reviewCount.textContent);
+  reviewLink.textContent = n ? '投稿审核 · '+n : '投稿审核';
+};
+new MutationObserver(syncReviewCount).observe(reviewCount,{childList:true,subtree:true,characterData:true});
+syncReviewCount();
+nav.append(el('a',{href:'/editor/'},'内容管理 ↗'));
+$('#main').append(workspace);
+function showPanel() {
+  const current = sections.find(([id]) => '#'+id === location.hash)?.[0] || 'overview';
+  for (const panel of panels.children) panel.hidden = panel.id !== current;
+  for (const link of nav.children) {
+    if (link.hash === '#'+current) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+}
+showPanel();
+addEventListener('hashchange',showPanel);

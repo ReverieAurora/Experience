@@ -206,3 +206,55 @@
 .tpl-sw-btn.is-active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .ed-submission { grid-template-columns: minmax(0, 1fr) auto; }
 .ed-submission-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+
+.ed-shell { max-width:none }
+.library { display:grid; grid-template-columns:clamp(220px,22vw,300px) minmax(0,1fr); gap:clamp(24px,4vw,72px); align-items:start }
+.library details,.writing details { position:sticky; top:92px; max-height:calc(100dvh - 118px); overflow:auto; padding:16px; border:1px solid var(--line); border-radius:18px; background:var(--bg-raised) }
+.library summary,.writing summary { cursor:pointer; font-weight:600 }
+.library details[open] summary,.writing summary { margin-bottom:16px }
+.library-tools { display:flex; gap:12px; margin-bottom:20px }
+.library-tools select { width:auto }
+.library .ed-list { margin-top:16px }
+.library .ed-item { padding:20px 12px }
+.library .ed-item p { overflow-wrap:anywhere }
+.ed-panel:has(.writing) { max-width:none!important; background:none; border:0; padding:0; box-shadow:none }
+.writing { grid-template-columns:minmax(0,1fr) minmax(300px,30%); align-items:start; gap:28px }
+.manuscript,.class-fields { display:grid; gap:16px; min-width:0 }
+.manuscript > :first-child input { font-size:clamp(21px,2.3vw,36px); font-weight:650; height:auto }
+.writing .ed-row { grid-template-columns:minmax(0,1fr) }
+.writing details > div { margin-bottom:18px }
+.writing .ed-field,.library section { min-width:0 }
+.writing .vditor { width:100%; min-width:0 }
+dialog.experience-dialog,dialog.write-preview { position:fixed; inset:0; margin:auto; padding:26px; width:min(460px,92vw); height:fit-content; max-height:88dvh; overflow:auto; background:var(--bg-raised); color:var(--ink); border:1px solid var(--line); border-radius:22px }
+dialog.experience-dialog[open] { display:grid; gap:18px; align-items:stretch; justify-content:stretch }
+dialog.write-preview { width:min(840px,94vw) }
+dialog.write-preview h1 { font-size:clamp(24px,4vw,46px); margin:24px 0 }
+dialog::backdrop { background:rgb(15 14 12 / .36); backdrop-filter:blur(5px) }
+.ed-head .hint { overflow-wrap:anywhere }
+@media(max-width:940px) {
+  .writing,.library { grid-template-columns:minmax(0,1fr); gap:14px }
+  .writing details,.library details { position:static; max-height:none }
+  .writing details { grid-row:1 }
+  .library details[open] { max-height:55dvh }
+  .ed-head { flex-wrap:wrap; gap:8px }
+  .ed-head h2 { flex-basis:100% }
+  .ed-head .spacer { display:none }
+  .ed-nav { gap:6px }
+}
+
+dialog.experience-dialog[open] { justify-items:stretch }
+dialog.experience-dialog h2 { font-size:24px }
+dialog.experience-dialog label { font-size:14px; color:var(--ink-2) }
+dialog.experience-dialog [role=alert]:empty { display:none }
+.writing-head .hint { font-size:13px; color:var(--muted) }
+@media(max-width:940px) {
+ .writing-head h2 { flex-basis:auto; font-size:18px }
+ .writing-head .spacer { display:block; flex:1 }
+ .writing-head #save-status:not(:empty) { order:2; width:100% }
+ .writing-head .btn { padding-inline:12px }
+ .ed-shell:has(.writing) .ed-nav { display:none }
+ .editor-workspace:has(.writing) .page-head { display:none }
+ body:has(.writing) .site-nav { visibility:hidden }
+ .writing-head { margin-top:20px }
+}
