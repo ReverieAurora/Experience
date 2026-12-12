@@ -20,6 +20,7 @@ const types = {
 };
 
 const edits = new Map();
+const previewThrows = new Map();
 let user = { username: 'local-test', name: '本地预览' };
 let admin = { login: user.username };
 const previewAccounts = new Map();
@@ -254,6 +255,16 @@ createServer(async (request, response) => {
       const bytes = edits.get(path);
       if (!bytes) return response.writeHead(404).end();
       return response.writeHead(200, { 'content-type': types[extname(path)], 'cache-control': 'no-store' }).end(bytes);
+    }
+    if (path === 'api/pitfall-reactions.node.js') {
+      const id = url.searchParams.get('id');
+      if (!id) return sendJson(response, { counts: Object.fromEntries([...previewThrows].map(([key, ids]) => [key, ids.size])) });
+      const ids = previewThrows.get(id) || new Set();
+      if (request.method === 'POST') {
+        ids.add((await readJson(request)).requestId);
+        previewThrows.set(id, ids);
+      }
+      return sendJson(response, { count: ids.size });
     }
     if (['data/index.json', 'data/index.node.js'].includes(path)) {
       const { index, warnings } = await buildIndex({

@@ -60,7 +60,7 @@ async function signingFns() {
 test('build emits syntax-valid standalone endpoints, vendors Vditor and removes public article files', async () => {
   const all = await files(out);
   const endpoints = all.filter(p => p.endsWith('.node.js'));
-  assert.equal(endpoints.length, 20);
+  assert.equal(endpoints.length, 21);
   for (const endpoint of endpoints) {
     const check = spawnSync(process.execPath, ['--check', endpoint], { encoding: 'utf8' });
     assert.equal(check.status, 0, `${endpoint}: ${check.stderr}`);
@@ -464,3 +464,25 @@ async function runRoute(source, req, res, overrides = {}) {
   clearTimeout(timer);
   return context;
 }
+
+test('pitfall reactions count distinct throws and restrict eligible articles', async () => {
+  const source = (await readFile(join(out, 'api/pitfall-reactions.node.js'), 'utf8'))
+    .replace(/const PITFALL_IDS = .*?;/, 'const PITFALL_IDS = ["P1","P2"];');
+  const token = await (await signingFns()).signToken({ gh: 'teamtwo', n: 'Member', aud: '__Host-fn_session', e: Date.now() + 60000 }, secret);
+  async function call(id, requestId, expected = 200, cookies = { '__Host-fn_session': token }) {
+    const res = createResponse();
+    await runRoute(source, { method: requestId ? 'POST' : 'GET', body: { requestId }, query: { id }, cookies, headers: { origin: env.PUBLIC_URL } }, res);
+    assert.equal(res.statusCode, expected, res.body);
+    return JSON.parse(res.body);
+  }
+  await call('P1', null, 401, {});
+  await call('other', null, 404);
+  await call('P1', 'bad', 400);
+  assert.equal((await call('P1')).count, 0);
+  const first = '12345678-1234-4234-8234-123456789abc';
+  assert.equal((await call('P1', first)).count, 1);
+  assert.equal((await call('P1', first)).count, 1);
+  assert.equal((await call('P1', first.replace('abc', 'def'))).count, 2);
+  assert.equal((await call('P2')).count, 0);
+  assert.deepEqual((await call()).counts, { P1: 2 });
+});

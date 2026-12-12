@@ -163,6 +163,10 @@ try {
     if (entry.category) renderExperience(index, entry, data);
     else renderProject(index, entry, data);
     trackProgress();
+    if (entry.category && entry.experienceType === 'pitfall') {
+      import('../pitfall.js').then(({ mountReaction }) => mountReaction(article, entry.id))
+        .catch(error => console.error('投掷按钮加载失败', error));
+    }
     if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth' });
   }
 } catch {

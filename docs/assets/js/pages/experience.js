@@ -1,4 +1,4 @@
-import { $, el, category as findCategory, groups, loadIndex, loadError, evidenceName, rangeTagMap, terms, reducedMotion } from '../core.js';
+import { $, el, category as findCategory, loadIndex, loadError, evidenceName, rangeTagMap, terms, reducedMotion } from '../core.js';
 import { initShell } from '../shell.js?v=544ff4c';
 import { entryRow } from '../entries.js';
 
@@ -128,69 +128,77 @@ function chipGroup(title, options, isOn, toggle) {
 
 function navigate(next) {
   state = { ...next, q: state.q, function: '', evidence: '', tags: [], ranges: {} };
-  const update = () => { commit(true); };
+  clearTimeout(debounce);
+  const update = () => commit(true);
   if (document.startViewTransition && !reducedMotion.matches) document.startViewTransition(update);
   else update();
 }
 
-function experienceTypeNav() {
-  const types = index.taxonomy.experienceTypes || [];
-  const counts = (id) => index.experience.filter((entry) => entry.experienceType === id).length;
-  const link = (label, id, count) => {
-    const params = id ? `?type=${encodeURIComponent(id)}` : './experience.html';
-    const a = el('a', { href: id ? `./experience.html${params}` : params, 'aria-current': state.experienceType === id || (!id && !state.experienceType) ? 'page' : null },
-      el('span', {}, label), el('span', { class: 'count' }, count));
-    a.addEventListener('click', (event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-      event.preventDefault();
-      navigate({ experienceType: id || '', category: null, group: null });
-    });
-    return a;
+function parentCategory(key, label, count, selected, onSelect, children) {
+  const expanded = expandedExperienceNav.has(key);
+  const select = el('button', { class: 'cat-parent-select', type: 'button', 'aria-pressed': String(selected) },
+    el('span', {}, label), el('span', { class: 'count' }, count));
+  select.addEventListener('click', onSelect);
+  const panel = el('div', { id: key, class: 'cat-group-children', hidden: !expanded }, children);
+  const arrow = el('button', { class: 'cat-expand', type: 'button', 'aria-controls': key });
+  const update = (open) => {
+    panel.hidden = !open;
+    arrow.setAttribute('aria-expanded', String(open));
+    arrow.setAttribute('aria-label', `${open ? '收起' : '展开'}${label}`);
+    arrow.textContent = open ? '▾' : '▸';
   };
-  return el('div', { class: 'filter-group' },
-    el('h2', {}, '经验类型'),
-    el('nav', { class: 'cat-nav', 'aria-label': '经验类型' },
-      link('全部经验', '', index.experience.length),
-      ...types.map((item) => link(item.name, item.id, counts(item.id)))));
+  update(expanded);
+  arrow.addEventListener('click', () => {
+    const open = panel.hidden;
+    if (open) expandedExperienceNav.add(key);
+    else expandedExperienceNav.delete(key);
+    update(open);
+  });
+  return el('div', { class: 'cat-group' }, el('div', { class: 'cat-group-summary' }, select, arrow), panel);
 }
 
-function categoryNav() {
-  const allGroups = groups(index.taxonomy);
-  const count = (predicate) => scoped().filter(predicate).length;
-  const link = (label, target, total, current) => {
-    const params = new URLSearchParams();
-    if (state.experienceType) params.set('type', state.experienceType);
-    if (target.category) params.set('category', target.category);
-    else if (target.group) params.set('group', target.group);
-    const query = params.toString();
-    const a = el('a', { href: `./experience.html${query ? `?${query}` : ''}`, 'aria-current': current ? 'page' : null },
-      el('span', {}, label), el('span', { class: 'count' }, total));
-    a.addEventListener('click', (event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-      event.preventDefault();
-      navigate({ category: target.category || null, group: target.group || null, experienceType: state.experienceType });
+function experienceTypeNav() {
+  const types = index.taxonomy.experienceTypes || [];
+  const directions = index.taxonomy.directions || [];
+  const allLink = el('a', {
+    href: './experience.html',
+    'aria-current': !state.experienceType && !state.category && !state.group ? 'page' : null,
+  }, el('span', {}, '全部经验'), el('span', { class: 'count' }, index.experience.length));
+  allLink.addEventListener('click', (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    navigate({ experienceType: '', category: null, group: null });
+  });
+
+  const typeNodes = types.map((type) => {
+    const entries = index.experience.filter((entry) => entry.experienceType === type.id);
+    const directionNodes = directions.map((direction) => {
+      const categories = index.taxonomy.categories.filter((cat) => cat.direction === direction.id || (!cat.direction && cat.group === direction.name));
+      const categoryLinks = categories.map((cat) => {
+        const count = entries.filter((entry) => entry.category === cat.id).length;
+        const params = new URLSearchParams({ type: type.id, category: cat.id });
+        const link = el('a', { href: `./experience.html?${params}`,
+          'aria-current': state.experienceType === type.id && state.category === cat.id ? 'page' : null,
+        }, el('span', {}, cat.name), el('span', { class: 'count' }, count));
+        link.addEventListener('click', (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          navigate({ experienceType: type.id, category: cat.id, group: null });
+        });
+        return link;
+      });
+      const count = entries.filter((entry) => findCategory(index, entry.category)?.group === direction.name).length;
+      return parentCategory(`direction-${type.id}-${direction.id}`, direction.name, count,
+        state.experienceType === type.id && !state.category && state.group === direction.name,
+        () => navigate({ experienceType: type.id, category: null, group: direction.name }), categoryLinks);
     });
-    return a;
-  };
-  const items = [link('全部方向', {}, scoped().length, !state.category && !state.group)];
-  for (const group of allGroups) {
-    const active = state.group === group.name || group.categories.some((cat) => state.category === cat.id);
-    const groupCount = count((entry) => findCategory(index, entry.category)?.group === group.name);
-    const selectGroup = el('button', { class: 'cat-group-select', type: 'button', 'aria-pressed': String(!state.category && state.group === group.name) },
-      el('span', {}, group.name), el('span', { class: 'count' }, groupCount));
-    selectGroup.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      navigate({ category: null, group: group.name, experienceType: state.experienceType });
-    });
-    const children = group.categories.map((cat) => link(cat.name, { category: cat.id },
-      count((entry) => entry.category === cat.id), state.category === cat.id));
-    items.push(el('details', { class: 'cat-group', ...(active ? { open: '' } : {}) },
-      el('summary', { class: 'cat-group-summary' }, selectGroup),
-      el('div', { class: 'cat-group-children' }, ...children)));
-  }
-  return el('div', { class: 'filter-group' }, el('h2', {}, '方向'),
-    el('nav', { class: 'cat-nav', 'aria-label': '经验方向' }, items));
+    return parentCategory(`type-${type.id}`, type.name, entries.length,
+      state.experienceType === type.id && !state.group && !state.category,
+      () => navigate({ experienceType: type.id, category: null, group: null }), directionNodes);
+  });
+  return el('div', { class: 'filter-group' },
+    el('h2', {}, '经验类型与方向'),
+    el('nav', { class: 'cat-nav', 'aria-label': '经验类型与方向' }, allLink, ...typeNodes));
 }
 
 /** Range inputs, one row per selected numeric tag. Rebuilt only when that set changes so typing keeps focus. */
@@ -232,6 +240,7 @@ function rangePanel() {
 }
 
 let syncers = [];
+const expandedExperienceNav = new Set();
 function buildFilters() {
   const cat = findCategory(index, state.category);
   const body = $('#filter-body');
@@ -241,7 +250,7 @@ function buildFilters() {
     clearTimeout(debounce);
     debounce = setTimeout(() => commit(), 160);
   });
-  const parts = [el('div', { class: 'filter-group' }, el('h2', {}, '关键词'), keyword), experienceTypeNav(), categoryNav()];
+  const parts = [el('div', { class: 'filter-group' }, el('h2', {}, '关键词'), keyword), experienceTypeNav()];
   syncers = [];
   if (cat) {
     const fnCounts = (id) => scoped().filter((entry) => entry.function === id).length;
@@ -313,7 +322,10 @@ function syncRangeInputs() {
 }
 
 // ---------- sorting ----------
+let throwCounts = {};
+let sortRequest = 0;
 const SORT_MODES = [
+  { id: 'throws', label: '兜不住了', cmp: (a, b) => (throwCounts[b.id] || 0) - (throwCounts[a.id] || 0) },
   { id: 'date-desc', label: '最新优先', cmp: (a, b) => (b.date || '').localeCompare(a.date || '') || a.id.localeCompare(b.id) },
   { id: 'date-asc',  label: '最早优先', cmp: (a, b) => (a.date || '').localeCompare(b.date || '') || a.id.localeCompare(b.id) },
   { id: 'words-desc',label: '最详尽',   cmp: (a, b) => (b.words || 0) - (a.words || 0) },
@@ -324,20 +336,42 @@ let sortId = 'date-desc';
 
 function sortList(list) {
   const mode = SORT_MODES.find((m) => m.id === sortId) || SORT_MODES[0];
-  return [...list].sort((a, b) => PINNED_FIRST(a, b) || mode.cmp(a, b));
+  return [...list].sort((a, b) => sortId === 'throws'
+    ? mode.cmp(a, b) || a.id.localeCompare(b.id)
+    : PINNED_FIRST(a, b) || mode.cmp(a, b));
 }
 
 function buildSortControl() {
   const wrap = el('div', { class: 'sort-control', role: 'group', 'aria-label': '排序' });
+  const status = el('span', { role: 'status' });
   for (const mode of SORT_MODES) {
+    if (mode.id === 'throws' && state.experienceType !== 'pitfall') continue;
     const btn = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(mode.id === sortId), dataset: { sort: mode.id } }, mode.label);
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
+      const request = ++sortRequest;
+      status.textContent = '';
+      if (mode.id === 'throws') {
+        status.textContent = '正在读取次数…';
+        try {
+          const response = await fetch('/api/pitfall-reactions.node.js', { cache: 'no-store' });
+          if (!response.ok) throw new Error();
+          const { counts } = await response.json();
+          if (request !== sortRequest) return;
+          if (!counts) throw new Error();
+          throwCounts = counts;
+          status.textContent = '';
+        } catch {
+          status.textContent = '次数读取失败，请重试';
+          return;
+        }
+      }
       sortId = mode.id;
       for (const b of wrap.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.sort === sortId));
       render();
     });
     wrap.append(btn);
   }
+  wrap.append(status);
   return wrap;
 }
 function activePills() {
@@ -371,7 +405,13 @@ function activePills() {
 function render() {
   const cat = findCategory(index, state.category);
   const key = `${state.experienceType}|${state.category}|${state.group}`;
-  if (key !== scopeKey) { scopeKey = key; buildFilters(); }
+  if (key !== scopeKey) {
+    scopeKey = key;
+    ++sortRequest;
+    if (state.experienceType !== 'pitfall' && sortId === 'throws') sortId = 'date-desc';
+    sortHost?.replaceChildren(buildSortControl());
+    buildFilters();
+  }
   else syncers.forEach((sync) => sync());
 
   const typeName = index.taxonomy.experienceTypes?.find((item) => item.id === state.experienceType)?.name;
@@ -419,7 +459,7 @@ toggle.addEventListener('click', () => {
 
 // 排序控件挂在结果数旁边
 const sortHost = $('#sort-bar');
-if (sortHost) sortHost.append(buildSortControl());
+
 
 try {
   index = await loadIndex();

@@ -62,6 +62,7 @@ const outputs = {
   'oauth/member/callback.node.js': 'oauth-callback',
   'data/index.node.js': 'data-index',
   'content.node.js': 'content',
+  'api/pitfall-reactions.node.js': 'pitfall-reactions',
 };
 const read = (path) => readFile(resolve(root, path), 'utf8');
 const site = JSON.parse(await read('docs/site.json'));
@@ -94,6 +95,7 @@ const setups = {
   'site': `const SITE = ${JSON.stringify(site)};`,
   'content': `const CONTENT = ${JSON.stringify(content)};`,
   'data-index': `const INDEX = ${JSON.stringify(index)};`,
+  'pitfall-reactions': `const PITFALL_IDS = ${JSON.stringify(index.experience.filter(entry => entry.experienceType === 'pitfall').map(entry => entry.id))};`,
   'editor-read': `const CONTENT = ${JSON.stringify(content)};\nconst CONTENT_SHA = ${JSON.stringify(contentShas)};`,
   'editor-submissions': `const CONTENT = ${JSON.stringify(content)};\nconst CONTENT_SHA = ${JSON.stringify(contentShas)};\nconst INDEX = ${JSON.stringify({ taxonomy: index.taxonomy })};`,
   'admin-submissions': `const SITE = ${JSON.stringify(site)};`,
