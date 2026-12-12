@@ -16,6 +16,8 @@ async function request(path, data, method = 'POST') {
   return [response.status, await response.json()];
 }
 try {
+  process.env.SITE_ORIGIN = origin;
+  await import('./check-public-assets.mjs');
   assert.equal((await request('/auth/login.node.js', { username: 'preview-member', password: 'preview-only' }))[0], 200);
   const article = { title: '本地审核流程验证', summary: 'preview', url: 'https://example.org', area: 'test', kind: 'guide', publisher: 'test', body: '# 正文', tags: [] };
   const [queuedStatus, queued] = await request('/editor/submissions.node.js', { path: 'content/resources/local-review-flow.json', entry: article, baseSha: '' });
