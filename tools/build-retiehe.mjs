@@ -2,7 +2,7 @@
 // config into each handler so execution doesn't depend on importing large site trees.
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { build as esbuild, transform } from 'esbuild';
+import { build as esbuild } from 'esbuild';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIndex, docsRoot } from './build.mjs';
@@ -116,8 +116,16 @@ const adminBundle = await esbuild({
   minify: true,
   legalComments: 'none',
 });
-const editorScript = await transform(await read('docs/editor/app.js'), { minify: true, legalComments: 'none' });
-source.push(['editor/app.js', editorScript.code]);
+// Retiehe can serve each entry module from a different content-hashed CDN URL.
+// Bundle the imports into that file so sibling URLs never depend on the CDN prefix.
+const publicEntries = ['editor/app.js', ...['home','experience','record','collection'].map(name => 'assets/js/pages/'+name+'.js')];
+for (const path of publicEntries) {
+  const bundle = await esbuild({
+    entryPoints:[resolve(docsRoot,path)], bundle:true, write:false, platform:'browser',
+    format:'esm', target:'es2022', minify:true, legalComments:'inline',
+  });
+  source.push([path,bundle.outputFiles[0].text]);
+}
 source.push(['admin/admin-bundle.node.js', `res.setHeader('Content-Type', 'application/javascript; charset=utf-8');\nres.setHeader('Cache-Control', 'no-store');\ndocument.write(${JSON.stringify(adminBundle.outputFiles[0].text)});\n`]);
 source.push(['licenses/noble-hashes.txt', await read('tools/retiehe/vendor/noble-hashes.LICENSE')]);
 // Refuse to overwrite an output directory (including the source tree) or reuse stale assets.

@@ -65,7 +65,15 @@ for (const [file, contentType, marker] of [
   });
   assert.ok(response.ok, `Deployed ${file} returned HTTP ${response.status}`);
   assert.match(response.headers.get('content-type') || '', contentType, `Unexpected content type for ${file}`);
-  assert.ok((await response.text()).includes(marker), `Unexpected file served for ${file}`);
+  const script = await response.text();
+  assert.ok(script.includes(marker), 'Unexpected file served for ' + file);
+  if (file === 'app.js') {
+    for (const feature of ['experience-dialog','VditorI18n','alignCenter','uploadError']) {
+      assert.ok(script.includes(feature), 'Deployed editor is missing ' + feature);
+    }
+  }
+  if (file === 'site.css') assert.ok(script.includes('.type-links'));
+  if (file === 'editor.css') assert.ok(script.includes('.writing-head'));
 }
 const editorSite = await (await request('/site.node.js', 200, { cookie: adminCookie })).json();
 assert.equal(editorSite.admin?.login, admin, 'Writing desk site response does not recognize the administrator');

@@ -23,6 +23,8 @@ jobs:
         run: npm ci
       - name: Test Retiehe build and OAuth handlers locally
         run: npm run test:retiehe
+      - name: Verify browser asset loading and Chinese language pack in local preview
+        run: node tools/test-review-preview.mjs --chrome
       - name: Fetch admin dashboard snapshot
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -83,8 +85,3 @@ jobs:
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           ADMIN_GITHUB_USERS: ${{ vars.ADMIN_GITHUB_USERS }}
         run: node tools/check-retiehe-deploy.mjs
-
-      - name: Verify public editor, Vditor Chinese language pack and reaction modules
-        env:
-          SITE_ORIGIN: ${{ vars.RTH_PUBLIC_URL || vars.PUBLIC_URL || vars.SITE_URL }}
-        run: node tools/check-public-assets.mjs --chrome

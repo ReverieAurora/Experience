@@ -71,6 +71,11 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
     const check = spawnSync(process.execPath,['--input-type=module','--check'],{input:await readFile(join(out,path)), encoding:'utf8'});
     assert.equal(check.status,0,path + check.stderr);
   }
+  for (const [file,marker] of [['editor/app.js','alignCenter'],['assets/js/pages/experience.js','rfn.throws.'],['assets/js/pages/record.js','poopBtn']]) {
+    const script = await readFile(join(out,file),'utf8');
+    assert.ok(script.includes(marker),file+' is missing its bundled dependency');
+    assert.doesNotMatch(script,/import\s*\(\s*['"]\.\.?\//);
+  }
   await stat(join(out, 'editor/vendor/vditor/dist/index.min.js'));
   await stat(join(out, 'editor/vendor/vditor/dist/js/i18n/zh_CN.js'));
   await stat(join(out, 'account/password.html'));

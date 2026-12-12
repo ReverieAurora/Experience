@@ -1,6 +1,7 @@
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
 import { el, $, loadSite, safeHttps, svg } from '../assets/js/core.js';
+import './vendor/vditor/dist/js/i18n/zh_CN.js';
 import { initShell } from '../assets/js/shell.js?v=544ff4c';
 
 // ── GitHub API ──────────────────────────────────────────────────────────────
@@ -181,6 +182,7 @@ async function mountVditor(container, fallback, reportError, onChange, allowUplo
     // Vditor shows its table row and column controls in WYSIWYG mode.
     mode: 'wysiwyg',
     lang: 'zh_CN',
+    i18n: window.VditorI18n,
     theme: isNight() ? 'dark' : 'classic',
     cdn: BASE,
     minHeight: 460,
@@ -1472,6 +1474,7 @@ function handleEntryLink() {
   // Route links are one-shot. Refreshing the workspace can then restore a draft.
   if (params.has('new') || match) history.replaceState(null,'',location.pathname);
   if (params.has('settings') && editorIsAdmin) { $('.ed-nav button:nth-child(4)').click(); return; }
+  Object.assign(scope,{type:'',group:'',category:'',q:''});
   if (match?.[3]) {
     const row = [...state.index.experience,...state.index.projects,...state.index.resources].find(i => i.id === match[3]);
     if (!row) { alert('文章已移除或尚未发布'); return; }
@@ -1490,5 +1493,15 @@ function handleEntryLink() {
     openNew(cat);
   } else recoverDraft();
 }
+
+addEventListener('hashchange',() => {
+  if (!location.hash.startsWith('#/collections/') || !state.index || state.saving) return;
+  if (state.dirty && !confirm('切换文章将放弃当前修改，继续吗？')) {
+    history.replaceState(null,'',location.pathname);
+    return;
+  }
+  navigate({view:'list',category:'experience'});
+  handleEntryLink();
+});
 
 init();
