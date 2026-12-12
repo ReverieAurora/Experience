@@ -11,19 +11,100 @@ const files = [
   ['/assets/css/site.css', '.type-links'],
 ];
 
-for (const [path, marker] of files) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const response = await fetch(new URL(path,origin), { signal:AbortSignal.timeout(15000) });
-      assert.equal(response.status,200,path + ' HTTP ' + response.status);
-      const mime = response.headers.get('content-type') || '';
-      assert.match(mime,path.endsWith('.css') ? /text\/css/i : /(?:java|ecma)script/i,path);
-      assert.ok((await response.text()).includes(marker),path + ' did not serve the expected version');
-      console.log('Verified',path);
-      break;
-    } catch (error) {
-      if (attempt >= 4) throw error;
-      await new Promise(resolve => setTimeout(resolve,3000 * attempt));
+async function verify(files, origin) {
+  const errors = [];
+  for (const [path, marker] of files) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const response = await fetch(new URL(path,origin), { signal:AbortSignal.timeout(15000) });
+        const mime = response.headers.get('content-type') || '';
+        if (response.status !== 200) throw Error('HTTP ' + response.status);
+        if (!(path.endsWith('.css') ? mime.includes('text/css') : mime.includes('script'))) throw Error('unexpected MIME ' + mime);
+        if (!(await response.text()).includes(marker)) throw Error('unexpected version');
+        break;
+      } catch (error) {
+        if (attempt === 2) errors.push(path+' '+error.message);
+        else await new Promise(resolve => setTimeout(resolve,2000*(attempt+1)));
+      }
     }
+  }
+  return errors;
+}
+
+try {
+  const errors = process.argv.includes('--chrome')
+    ? await checkBrowser()
+    : await verify(files,origin.href);
+  for (const message of errors) console.error('::error::'+message);
+  assert.deepEqual(errors,[]);
+  console.log('Verified public assets',files.map(([file])=>file));
+} catch (err) {
+  console.error('::error::'+err.message.split('\\n')[0]);
+  throw err;
+}
+
+// Load resources from the same origin and document context as real readers.
+// Chrome is preinstalled on the hosted runner. No accounts or cookies are required.
+async function checkBrowser() {
+  const {spawn} = await import('node:child_process');
+  const {mkdtemp} = await import('node:fs/promises');
+  const {join} = await import('node:path');
+  const {tmpdir} = await import('node:os');
+  const {once} = await import('node:events');
+  const profile = await mkdtemp(join(tmpdir(),'experience-assets-'));
+  const chrome = spawn(process.env.CHROME_PATH || 'google-chrome', [
+    '--headless=new','--no-first-run','--disable-gpu','--remote-debugging-port=0',
+    '--user-data-dir='+profile,'about:blank',
+  ],{windowsHide:true,stdio:['ignore','ignore','pipe']});
+  let socket;
+  const timeout = setTimeout(()=>chrome.kill(),180000);
+  try {
+    const endpoint = await new Promise((resolve,reject)=>{
+      chrome.once('error',reject);
+      chrome.once('exit',()=>reject(Error('Chrome stopped before startup')));
+      chrome.stderr.on('data',chunk=>{
+        const host = String(chunk).match(/DevTools listening on ws:\/\/([^/]+)/);
+        if (host) resolve('http://'+host[1]);
+      });
+    });
+    const targets = await (await fetch(endpoint+'/json')).json();
+    socket = new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);
+    await once(socket,'open');
+    let id = 0;
+    const pending = new Map();
+    socket.onmessage = event => {
+      const msg = JSON.parse(event.data);
+      if (msg.id) pending.get(msg.id)?.(msg);
+    };
+    socket.onclose = () => pending.forEach(resolve=>resolve({error:{message:'Chrome closed'}}));
+    async function command(method,params={}) {
+      const seq = ++id;
+      const msg = await new Promise(resolve=>{
+        pending.set(seq,resolve);
+        socket.send(JSON.stringify({id:seq,method,params}));
+      });
+      pending.delete(seq);
+      if (msg.error) throw Error(msg.error.message);
+      return msg.result;
+    }
+    await command('Page.enable');
+    const page = await command('Page.navigate',{url:new URL('/login.html',origin).href});
+    if (page.errorText) throw Error(page.errorText);
+    for (let i=0;i<100;i++) {
+      const ready = await command('Runtime.evaluate',{expression:"!!document.querySelector('#password-login-form')"});
+      if (ready.result?.value) break;
+      if (i===99) throw Error('Login document did not load');
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    const result = await command('Runtime.evaluate',{
+      expression:'('+verify.toString()+')('+JSON.stringify(files)+',location.origin)',
+      awaitPromise:true,returnByValue:true
+    });
+    if (result.exceptionDetails) throw Error(result.exceptionDetails.text);
+    return result.result.value;
+  } finally {
+    clearTimeout(timeout);
+    socket?.close();
+    chrome.kill();
   }
 }

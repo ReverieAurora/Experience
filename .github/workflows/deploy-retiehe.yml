@@ -87,4 +87,4 @@ jobs:
       - name: Verify public editor, Vditor Chinese language pack and reaction modules
         env:
           SITE_ORIGIN: ${{ vars.RTH_PUBLIC_URL || vars.PUBLIC_URL || vars.SITE_URL }}
-        run: node tools/check-public-assets.mjs
+        run: node tools/check-public-assets.mjs --chrome
