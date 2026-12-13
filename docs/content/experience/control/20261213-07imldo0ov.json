@@ -1,6 +1,6 @@
 {
   "title": "使用can总线时遇到的硬件问题",
-  "summary": "",
+  "summary": "用控制变量法进行排查",
   "category": "control",
   "experienceType": "pitfall",
   "function": "",
