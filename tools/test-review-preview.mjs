@@ -67,5 +67,22 @@ try {
   assert.equal(revised.directionId,'control');
   assert.deepEqual(revised.directionIds,['control','hardware']);
   assert.equal(revised.experienceType,'practice');
+  await request('/auth/login.node.js',{username:'preview-member',password:'preview-only'});
+  const templatePath = 'content/templates/flow-template.json';
+  const block = {kind:'single',label:'环境',content:'室内\n室外'};
+  const [status,template] = await request('/editor/submissions.node.js',{path:templatePath,baseSha:'',
+    entry:{title:'环境记录',templateType:'projects',blocks:[block]}});
+  assert.equal(status,201);
+  const getIndex = async () => (await fetch(origin+'/data/index.node.js')).json();
+  const before = await getIndex();
+  assert.ok(!before.templates.some(t=>t.path === templatePath));
+  await publish(template.id);
+  const after = await getIndex();
+  assert.equal(after.projects.length,before.projects.length);
+  const meta = after.templates.find(t=>t.path === templatePath);
+  assert.equal(meta.templateType,'projects');
+  assert.ok(!Object.hasOwn(meta,'blocks'));
+  const shared = await (await fetch(origin+'/content.node.js?path='+encodeURIComponent(templatePath))).json();
+  assert.deepEqual(shared.blocks,[block]);
   console.log('Local preview end-to-end passed: queue, unpublished draft, approval publication, idempotent retry, rejection reason.');
 } finally { child.kill(); }

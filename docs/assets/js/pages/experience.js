@@ -1,5 +1,5 @@
 import { $, el, category as findCategory, loadIndex, loadError, evidenceName, rangeTagMap, terms, reducedMotion } from '../core.js';
-import { initShell } from '../shell.js?v=544ff4c';
+import { initShell, initFilterDrawer, layoutToggle } from '../shell.js?v=544ff4c';
 import { entryRow } from '../entries.js';
 
 import { counts as loadCounts } from '../reactions.js';
@@ -345,9 +345,7 @@ let sortId = 'date-desc';
 
 function sortList(list) {
   const mode = SORT_MODES.find((m) => m.id === sortId) || SORT_MODES[0];
-  return [...list].sort((a, b) => sortId === 'throws'
-    ? mode.cmp(a, b) || a.id.localeCompare(b.id)
-    : PINNED_FIRST(a, b) || mode.cmp(a, b));
+  return [...list].sort((a, b) => PINNED_FIRST(a, b) || mode.cmp(a, b) || a.id.localeCompare(b.id));
 }
 
 function buildSortControl() {
@@ -487,15 +485,8 @@ function render(reorder = false) {
 }
 
 // ---------- boot ----------
-const toggle = $('.filters-toggle');
-toggle.addEventListener('click', () => {
-  const open = $('#filters').dataset.open !== 'true';
-  $('#filters').dataset.open = String(open);
-  toggle.setAttribute('aria-expanded', String(open));
-  toggle.textContent = open ? '查看结果' : '筛选条件';
-});
-
-addEventListener('keydown', e => { if (e.key === 'Escape' && $('#filters').dataset.open === 'true') toggle.click(); });
+initFilterDrawer();
+$('#layout').append(layoutToggle($('#results')));
 $('#results').addEventListener('click', e => {
   try {
     if (e.target.closest('.entry')) sessionStorage.setItem('rfn.return',JSON.stringify({back:serialize(state),top:scrollY,sortId,opened:[...expandedExperienceNav]}));

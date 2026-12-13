@@ -184,14 +184,14 @@ export function initShell(page) {
 export function layoutToggle(collection) {
   const key = `robotics-field-notes.layout.${collection.id}`;
   const buttons = [
-    el('button', { type: 'button', 'data-view': 'grid', 'aria-label': '网格' }, svg(icons.grid), '网格'),
-    el('button', { type: 'button', 'data-view': 'list', 'aria-label': '列表' }, svg(icons.list), '列表'),
+    el('button', { type: 'button', 'data-view': 'grid', 'aria-label': '网格', title:'网格视图' }, svg(icons.grid)),
+    el('button', { type: 'button', 'data-view': 'list', 'aria-label': '列表', title:'列表视图' }, svg(icons.list)),
   ];
   const apply = (view) => {
     collection.dataset.layout = view;
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.view === view));
   };
-  apply(readPreference(key) === 'list' ? 'list' : 'grid');
+  apply(readPreference(key) === 'grid' ? 'grid' : 'list');
   for (const button of buttons) {
     button.addEventListener('click', () => {
       const update = () => apply(button.dataset.view);
@@ -204,3 +204,15 @@ export function layoutToggle(collection) {
 }
 
 export { $$ };
+
+export function initFilterDrawer() {
+  const toggle = $('.filters-toggle');
+  toggle.addEventListener('click', () => {
+    const open = $('#filters').dataset.open !== 'true';
+    $('#filters').dataset.open = String(open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? '查看结果' : '筛选条件';
+  });
+
+  addEventListener('keydown', e => { if (e.key === 'Escape' && $('#filters').dataset.open === 'true') toggle.click(); });
+}

@@ -46,7 +46,7 @@ async function repoPreview(request, response, path) {
   const route = path.slice(prefix.length);
   if (request.method === 'GET' && route === 'commits') return sendJson(response, []);
   if (request.method === 'GET' && route === 'actions/runs') return sendJson(response, { workflow_runs: [] });
-  const match = /^contents\/docs\/((?:content\/(?:taxonomy\.json|experience\/[\p{L}\p{N}_-]+\/[\w-]+\.json|(?:projects|resources)\/[\w-]+\.json))|media\/[\w-]+\.(?:png|jpg|gif|webp|avif))$/u.exec(route);
+  const match = /^contents\/docs\/((?:content\/(?:taxonomy\.json|experience\/[\p{L}\p{N}_-]+\/[\w-]+\.json|(?:projects|resources|templates)\/[\w-]+\.json))|media\/[\w-]+\.(?:png|jpg|gif|webp|avif))$/u.exec(route);
   if (!match) return sendJson(response, { message: '未知的预览文件。' }, 404);
   const file = match[1];
   let current = edits.get(file);
@@ -147,7 +147,7 @@ createServer(async (request, response) => {
     if (path === 'editor/read.node.js') {
       if (!user) return sendJson(response, { error: '请先登录队员账号。' }, 401);
       const key = String(url.searchParams.get('path') || '');
-      if (!/^content\/(?:experience\/[a-z0-9_-]+\/[a-z0-9_.-]+\.json|projects\/[a-z0-9_.-]+\.json|resources\/[a-z0-9_.-]+\.json)$/i.test(key)) return sendJson(response, { error: '文章路径不合法。' }, 400);
+      if (!/^content\/(?:experience\/[a-z0-9_-]+\/[a-z0-9_.-]+\.json|projects\/[a-z0-9_.-]+\.json|(?:resources|templates)\/[a-z0-9_.-]+\.json)$/i.test(key)) return sendJson(response, { error: '文章路径不合法。' }, 400);
       const bytes = edits.has(key) ? edits.get(key) : await readFile(join(docsRoot, key)).catch(() => null);
       if (!bytes) return sendJson(response, { error: '文章不存在。' }, 404);
       const entry = JSON.parse(bytes.toString('utf8'));
@@ -181,10 +181,12 @@ createServer(async (request, response) => {
       }
       if (request.method !== 'POST') return sendJson(response, { error: '不支持的方法。' }, 405);
       const body = await readJson(request), key = String(body.path || '');
-      if (!/^content\/(?:experience\/[a-z0-9_-]+\/[a-z0-9_.-]+\.json|projects\/[a-z0-9_.-]+\.json|resources\/[a-z0-9_.-]+\.json)$/i.test(key)) return sendJson(response, { error: '文章路径不合法。' }, 400);
+      if (!/^content\/(?:experience\/[a-z0-9_-]+\/[a-z0-9_.-]+\.json|projects\/[a-z0-9_.-]+\.json|(?:resources|templates)\/[a-z0-9_.-]+\.json)$/i.test(key)) return sendJson(response, { error: '文章路径不合法。' }, 400);
       const base = edits.has(key) ? edits.get(key) : await readFile(join(docsRoot, key)).catch(() => null);
       const baseEntry = base ? JSON.parse(base.toString('utf8')) : null;
       if (baseEntry && (!admin && baseEntry.memberOwner !== owner)) return sendJson(response, { error: '只能修改自己发布的文章。' }, 403);
+      if (key.startsWith('content/templates/') && !['projects','experience','resource'].includes(body.entry?.templateType))
+        return sendJson(response,{error:'模板类型无效'},400);
       if (key.startsWith('content/experience/')) {
         const taxonomy = JSON.parse((edits.get('content/taxonomy.json') ?? await readFile(join(docsRoot,'content/taxonomy.json'))).toString());
         const folder = key.split('/')[2];
@@ -242,7 +244,7 @@ createServer(async (request, response) => {
     }
     if (['content.node.js', 'api/content'].includes(path)) {
       const key = url.searchParams.get('path') || '';
-      if (!/^content\/(?:experience\/[a-z0-9_-]+\/[\w-]+\.json|projects\/[\w-]+\.json|resources\/[\w-]+\.json)$/i.test(key)) return sendJson(response, { error: 'Not found' }, 404);
+      if (!/^content\/(?:experience\/[a-z0-9_-]+\/[\w-]+\.json|projects\/[\w-]+\.json|(?:resources|templates)\/[\w-]+\.json)$/i.test(key)) return sendJson(response, { error: 'Not found' }, 404);
       const value = edits.has(key) ? edits.get(key) : await readFile(join(docsRoot, key)).catch(() => null);
       return value ? sendJson(response, JSON.parse(value.toString('utf8'))) : sendJson(response, { error: 'Not found' }, 404);
     }
@@ -302,7 +304,7 @@ createServer(async (request, response) => {
     }
     if (path === 'content.node.js') {
       const key = url.searchParams.get('path') || '';
-      if (!/^content\/(?:experience\/[a-z0-9_-]+\/[\w-]+\.json|projects\/[\w-]+\.json|resources\/[\w-]+\.json)$/i.test(key)) return sendJson(response, { error: 'Not found' }, 404);
+      if (!/^content\/(?:experience\/[a-z0-9_-]+\/[\w-]+\.json|projects\/[\w-]+\.json|(?:resources|templates)\/[\w-]+\.json)$/i.test(key)) return sendJson(response, { error: 'Not found' }, 404);
       const value = edits.has(key) ? edits.get(key) : await readFile(join(docsRoot, key)).catch(() => null);
       return value ? sendJson(response, JSON.parse(value.toString('utf8'))) : sendJson(response, { error: 'Not found' }, 404);
     }

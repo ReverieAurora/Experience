@@ -4,7 +4,7 @@ function submissionDb() { return _submissionDb ||= new Database('content-submiss
 function submissionError(message, status) { return Object.assign(new Error(message), { status }); }
 function validContentPath(value) {
   const path = String(value || '').replace(/^docs\//, '');
-  return /^content\/(?:experience\/[\w-]+\/[\w-]+\.json|(?:projects|resources)\/[\w-]+\.json)$/.test(path) ? path : '';
+  return /^content\/(?:experience\/[\w-]+\/[\w-]+\.json|(?:projects|resources|templates)\/[\w-]+\.json)$/.test(path) ? path : '';
 }
 function memberOwner(member) {
   return member.account ? `account:${member.username}:${member.ownerId}` : `github:${member.username}`;
@@ -58,6 +58,15 @@ async function createSubmission({ user, path, entry, baseSha, baseEntry, index }
   if (JSON.stringify(entry).length > 28_000) throw submissionError('稿件不能超过 28,000 字符。', 413);
   if (typeof entry?.title !== 'string' || !entry.title.trim() || Array.isArray(entry)) throw submissionError('请填写文章标题。', 400);
   if (entry.body != null && typeof entry.body !== 'string') throw submissionError('正文格式不正确。', 400);
+  if (path.startsWith('content/templates/')) {
+    const fields = ['title','templateType','summary','body','season','area','reuse','kind','publisher'];
+    if (!['projects','experience','resource'].includes(entry.templateType) ||
+        Object.keys(entry).some(key => key !== 'blocks' && (!fields.includes(key) || typeof entry[key] !== 'string')) ||
+        (entry.blocks !== undefined && (!Array.isArray(entry.blocks) || entry.blocks.some(block =>
+          !['section','text','single','multiple','checklist','table','code','markdown'].includes(block?.kind) ||
+          typeof block.label !== 'string' || typeof block.content !== 'string'))) ||
+        (!entry.blocks?.length && !fields.slice(2).some(key => entry[key]?.trim()))) throw submissionError('请检查模板类型和内容。',400);
+  }
   if (path.startsWith('content/resources/')) {
     let url;
     try { url = new URL(entry.url); } catch { /* Report invalid links below. */ }

@@ -530,3 +530,15 @@ test('new experience submissions require a valid type and matching category', as
     assert.equal(res.statusCode,status,res.body);
   }
 });
+
+test('team templates validate block types and stay separate from articles', async () => {
+  const route = await readFile(join(out,'editor/submissions.node.js'),'utf8');
+  const token = await (await signingFns()).signToken({gh:'teamtwo',aud:'__Host-fn_session',e:Date.now()+60000},secret);
+  for (const [kind,status] of [['unsupported',400],['single',201]]) {
+    const res = createResponse();
+    const entry = {title:'测试模板',templateType:'resource',blocks:[{kind,label:'方向',content:'控制\\n机械'}]};
+    await runRoute(route,{method:'POST',query:{},cookies:{'__Host-fn_session':token},headers:{origin:env.PUBLIC_URL},
+      body:{path:'content/templates/test-template.json',entry}},res);
+    assert.equal(res.statusCode,status,res.body);
+  }
+});

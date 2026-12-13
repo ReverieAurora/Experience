@@ -1,9 +1,10 @@
 // Projects and resources: filterable card collections.
 import { $, el, loadIndex, loadError, recordUrl, safeHttps } from '../core.js';
-import { initShell, layoutToggle, reveal } from '../shell.js?v=544ff4c';
+import { initShell, initFilterDrawer, layoutToggle, reveal } from '../shell.js?v=544ff4c';
 
 const kind = document.body.dataset.collection;
 initShell(kind);
+initFilterDrawer();
 
 const cards = $('#cards');
 cards.id = kind === 'projects' ? 'project-list' : 'resource-list';
@@ -47,6 +48,18 @@ try {
   const facet = kind === 'projects' ? (item) => item.status : (item) => item.area.split('/')[0].trim();
   const facetValues = [...new Set(items.map(facet).filter(Boolean))];
   const params = new URLSearchParams(location.search);
+  const keyword = $('#keyword');
+  keyword.value = params.get('q') || '';
+  let order = ['title','oldest'].includes(params.get('order')) ? params.get('order') : 'recent';
+  keyword.oninput = () => { pushUrl(); draw(); };
+  for (const [id,label] of [['recent','最新优先'],['oldest','最早优先'],['title','标题 A–Z']]) {
+    $('#order').append(el('button',{class:'chip','aria-pressed':String(order === id),onclick:event=>{
+      order = id;
+      for (const button of $('#order').children) button.setAttribute('aria-pressed',String(button === event.currentTarget));
+      pushUrl();
+      draw();
+    }},label));
+  }
   let activeFacet = facetValues.includes(params.get('filter')) ? params.get('filter') : '';
 
   // ── Tag filter ────────────────────────────────────────────────────────────
@@ -70,6 +83,8 @@ try {
 
   function pushUrl() {
     const p = new URLSearchParams();
+    if (keyword.value.trim()) p.set('q',keyword.value.trim());
+    if (order !== 'recent') p.set('order',order);
     if (activeFacet) p.set('filter', activeFacet);
     for (const t of activeTags) p.append('tag', t);
     history.replaceState(null, '', p.size ? `?${p}` : location.pathname);
@@ -89,12 +104,13 @@ try {
       });
       return chip;
     });
-    if (facetValues.length > 1) facetsEl.replaceChildren(...chips);
+    facetsEl.replaceChildren(...chips);
   }
 
   function renderTagFacets() {
     if (!tagsEl) return;
     const tags = allTags();
+    tagsEl.parentElement.hidden = !tags.length;
     if (!tags.length) { tagsEl.replaceChildren(); return; }
     const chips = tags.map(([key, { label, count }]) => {
       const active = activeTags.has(key);
@@ -117,9 +133,20 @@ try {
       list = list.filter((item) =>
         [...activeTags].every((tag) => (item.tags || []).some((t) => lower(t) === tag)));
     }
-    const nodes = list.map(kind === 'projects' ? projectCard : resourceCard);
+    const words = lower(keyword.value).trim().split(/\s+/);
+    list = list.filter(item => {
+      const text = lower([item.title,item.summary,item.area,item.season,item.publisher,item.kind,item.reuse,...item.tags].join(' '));
+      return words.every(word => text.includes(word));
+    }).sort((a,b) => Number(b.pinned) - Number(a.pinned) || (order === 'title'
+      ? a.title.localeCompare(b.title,'zh-CN') : (order === 'recent' ? -1 : 1) * a.date.localeCompare(b.date)));
+    $('#results-count').replaceChildren(el('b',{},list.length),kind === 'projects' ? ' 个项目' : ' 份资料');
+    const nodes = list.map(item => {
+      const card = kind === 'projects' ? projectCard(item) : resourceCard(item);
+      if (item.pinned) card.querySelector('h3').prepend(el('span',{class:'pin-badge'},'置顶'));
+      return card;
+    });
     const empty = kind === 'projects' ? '还没有项目记录' : '还没有推荐资料';
-    cards.replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'state' }, el('strong', {}, empty), '可以在编辑后台添加。')]));
+    cards.replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'state' }, el('strong', {}, items.length ? '没有匹配的结果' : empty), items.length ? el('a',{href:location.pathname},'清除筛选') : '可以在编辑后台添加。')]));
     reveal(nodes, 0.05);
   }
 

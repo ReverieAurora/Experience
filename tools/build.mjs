@@ -184,6 +184,7 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
     projects.push({
       id: entry.id,
       path: entry.path,
+      pinned: data.pinned === true,
       title: text(data.title),
       summary: text(data.summary),
       season: text(data.season),
@@ -210,6 +211,7 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
     resources.push({
       id: entry.id,
       path: entry.path,
+      pinned: data.pinned === true,
       title: text(data.title),
       area: text(data.area),
       kind: text(data.kind),
@@ -221,14 +223,25 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
     });
   }
 
+  // Only metadata travels in the site index. Fetch template text when used.
+  const templates = [];
+  for (const file of await listContent(join(contentRoot, 'templates'))) {
+    const entry = await load(file);
+    if (!entry) continue;
+    const { templateType, title, author } = entry.data;
+    if (!['experience','projects','resource'].includes(templateType)) { warn(file,'未知模板类型'); continue; }
+    templates.push({ id:entry.id, path:entry.path, templateType, title:text(title), author:text(author) });
+  }
+
   const newestFirst = (a, b) => (b.date || '').localeCompare(a.date || '') || a.id.localeCompare(b.id);
-  experience.sort(newestFirst);
-  projects.sort(newestFirst);
-  resources.sort((a, b) => a.area.localeCompare(b.area, 'zh-CN') || a.title.localeCompare(b.title));
+  const pinnedFirst = (a,b) => Number(b.pinned) - Number(a.pinned);
+  experience.sort((a,b) => pinnedFirst(a,b) || newestFirst(a,b));
+  projects.sort((a,b) => pinnedFirst(a,b) || newestFirst(a,b));
+  resources.sort((a, b) => pinnedFirst(a,b) || a.area.localeCompare(b.area, 'zh-CN') || a.title.localeCompare(b.title));
 
   const rangeTags = finishRanges();
   return {
-    index: { generated: new Date().toISOString(), taxonomy, rangeTags, experience, projects, resources },
+    index: { generated: new Date().toISOString(), taxonomy, rangeTags, experience, projects, resources, templates },
     warnings,
   };
 }

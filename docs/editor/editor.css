@@ -287,3 +287,14 @@ dialog.experience-dialog [role=alert]:empty { display:none }
  body:has(.writing) .site-nav { visibility:hidden }
  .writing-head { margin-top:20px }
 }
+
+dialog.template-form { width:min(640px,94vw); padding:clamp(16px,4vw,30px) }
+.template-form :is(.ed-form,.ed-field,.block-editor,.block-list,.template-block) { min-width:0 }
+.block-editor,.block-list,.template-block { display:grid; gap:12px }
+.template-block { background:var(--glass-fill); border:1px solid var(--glass-rim); border-radius:18px; padding:14px }
+.template-block strong { margin-right:auto; font-size:14px }
+.template-block small { color:var(--muted) }
+.template-block button:disabled { opacity:.4; cursor:default }
+.template-form .tpl-actions { flex-wrap:wrap }
+.template-output { white-space:pre-wrap; overflow-wrap:anywhere; padding:16px; border-radius:14px; background:var(--glass-fill); max-height:36dvh; overflow:auto }
+.writing details > label.chips { margin:12px 0; font-size:14px }

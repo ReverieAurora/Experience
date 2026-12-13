@@ -1,5 +1,6 @@
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
+import { blockEditor, composeTemplate } from './template-blocks.js';
 import { el, $, loadSite, safeHttps, svg } from '../assets/js/core.js';
 import './vendor/vditor/dist/js/i18n/zh_CN.js';
 import { initShell } from '../assets/js/shell.js?v=544ff4c';
@@ -429,6 +430,11 @@ function viewSubmissions() {
             if (!open.isConnected) return;
             const path = 'docs/' + item.path;
             const entry = JSON.parse(submission.content);
+            if (item.path.startsWith('content/templates/')) {
+              editTemplate(entry.templateType,{...entry,name:entry.title,id:item.path.split('/').pop().slice(0,-5)},
+                ()=>{ status.textContent = '个人模板已保存，可在新建页面选择并重新提交。'; });
+              return;
+            }
             const editable = ['rejected', 'conflict'].includes(submission.status);
             let sha = item.baseSha;
             let targetPath = path;
@@ -451,7 +457,7 @@ function viewSubmissions() {
           } catch (error) { status.textContent = `稿件读取失败：${error.message}`; }
           finally { open.disabled = false; }
         });
-        return el('div', { class: 'ed-item ed-submission' }, el('div', {}, el('h3', {}, item.title), status,
+        return el('div', { class: 'ed-item ed-submission' }, el('div', {}, el('h3', {}, (item.path.startsWith('content/templates/') ? '模板 · ' : '') + item.title), status,
           item.reviewNote ? el('p', {}, item.reviewNote) : null), open);
       });
       list.replaceChildren(...(rows.length ? rows : [el('p', { class: 'ed-empty' }, '暂无投稿记录。')]));
@@ -661,6 +667,7 @@ function personalTemplates(type) {
 function editTemplate(type, initial, onSaved) {
   const modal = el('dialog',{class:'experience-dialog template-form','aria-label':'个人模板'});
   const inputs = {};
+  const builder = blockEditor(initial.blocks);
   const labels = { name:'模板名称', ...templateFields[type], summary:'摘要', body:'Markdown 正文' };
   const fields = Object.entries(labels).map(([key,label]) => {
     const rows = {summary:2,reuse:2,body:7}[key];
@@ -673,7 +680,8 @@ function editTemplate(type, initial, onSaved) {
   const error = el('p',{role:'alert'});
   const form = el('form',{class:'ed-form'},el('h2',{},initial.id ? '编辑模板' : '新建模板'),
     el('p',{class:'ed-help'},TEMPLATES[type].label + ' · 仅保存在当前浏览器，按账号区分'),
-    fields,error,el('div',{class:'tpl-actions'},
+    fields,builder.node,error,el('div',{class:'tpl-actions'},
+      el('button',{class:'chip',type:'button',onclick:()=>composeTemplate({body:inputs.body.value,blocks:builder.blocks},true)},'试填预览'),
       el('button',{class:'btn btn-quiet',type:'button',onclick:()=>modal.close()},'取消'),
       el('button',{class:'btn',type:'submit'},'保存模板')));
   form.onsubmit = event => {
@@ -682,7 +690,12 @@ function editTemplate(type, initial, onSaved) {
     for (const [key,input] of Object.entries(inputs)) item[key] = input.value;
     item.name = item.name.trim();
     if (!item.name) { error.textContent = '请填写模板名称'; inputs.name.focus(); return; }
-    if (!Object.keys(labels).some(key => key !== 'name' && item[key].trim())) {
+    item.blocks = builder.blocks;
+    if (item.blocks.some(b=>!b.label.trim() && !b.content.trim() ||
+        ['single','multiple','table','checklist'].includes(b.kind) && !b.content.trim())) {
+      error.textContent = '请补充空白区块的内容或选项'; return;
+    }
+    if (!item.blocks.length && !Object.keys(labels).some(key => key !== 'name' && item[key].trim())) {
       error.textContent = '请填写至少一项模板内容'; return;
     }
     try {
@@ -714,27 +727,90 @@ function templatePicker(type) {
       refresh();
     } catch { error.textContent = '删除失败，请检查浏览器存储权限'; }
   }},'删除');
-  const sync = () => { edit.hidden = remove.hidden = !current(); };
+  let team = (state.index.templates || []).filter(t=>t.templateType === type);
+  const shared = () => team.find(t=>'team:'+t.id === select.value);
+  const publish = el('button',{class:'chip',type:'button',onclick:async()=>{
+    const item = current();
+    if (!item || !confirm('将「'+item.name+'」的全部模板内容分享给团队？请先确认没有私人信息。')) return;
+    const path = 'content/templates/'+item.id+'.json';
+    const {id,name,...fields} = item;
+    const entry = {...fields,title:name,templateType:type};
+    publish.disabled = true;
+    try {
+      if (editorIsAdmin) {
+        await ensureToken();
+        entry.author = editorUser.name || editorUser.username;
+        await ghWriteFile('docs/'+path,JSON.stringify(entry,null,2),null,'template: '+name);
+        error.textContent = '已发布，部署后刷新即可查看团队模板。';
+      } else {
+        await fetchSubmissions({method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({path,entry,baseSha:''})});
+        error.textContent = '已提交审核，请在「我的投稿」查看进度。';
+      }
+    } catch (err) { error.textContent = err.message; publish.disabled = false; }
+  }},editorIsAdmin ? '发布到团队' : '提交团队审核');
+  async function fetchShared() {
+    const response = await fetch('/content.node.js?path='+encodeURIComponent(shared().path),{signal:AbortSignal.timeout(15000)});
+    if (!response.ok) throw Error('团队模板读取失败，请刷新重试。');
+    return response.json();
+  }
+  const copy = el('button',{class:'chip',type:'button',onclick:async()=>{
+    try {
+      const source = await fetchShared();
+      editTemplate(type,{...source,id:null,name:source.title+' 副本'},refresh);
+    } catch (err) { error.textContent = err.message; }
+  }},'复制到个人模板');
+  const withdraw = el('button',{class:'chip',type:'button',onclick:async()=>{
+    const item = shared();
+    if (!item || !editorIsAdmin || !confirm('从团队撤下「'+item.title+'」？已创建的文章和个人副本不受影响。')) return;
+    withdraw.disabled = true;
+    try {
+      await ensureToken();
+      const path = 'docs/'+item.path;
+      const {sha} = await ghReadFile(path);
+      await ghDeleteFile(path,sha,'withdraw template: '+item.title);
+      state.index.templates = state.index.templates.filter(t=>t.id !== item.id);
+      team = team.filter(t=>t.id !== item.id);
+      refresh();
+      error.textContent = '已撤下，部署后对团队生效。';
+    } catch (err) { error.textContent = err.message; }
+    finally { withdraw.disabled = false; }
+  }},'从团队撤下');
+  const sync = () => {
+    withdraw.hidden = !editorIsAdmin || !shared();
+    edit.hidden = remove.hidden = !current();
+    copy.hidden = !shared();
+    publish.hidden = !current() || team.some(t=>t.id === select.value);
+    publish.disabled = false;
+  };
   function refresh(id = '') {
     try { items = personalTemplates(type); error.textContent = ''; }
     catch { error.textContent = '无法读取本机模板，可继续使用默认模板。'; }
     select.replaceChildren(el('option',{value:''},type === 'experience' ? '按经验类型生成提纲' : '默认模板'),
-      ...items.map(t => el('option',{value:t.id},t.name)));
+      ...items.map(t => el('option',{value:t.id},t.name)),
+      ...team.map(t=>el('option',{value:'team:'+t.id},'团队 · '+t.title+' · '+t.author)));
     if (type === 'experience') select.append(el('option',{value:'blank'},'空白文章'));
     select.value = id;
     sync();
   }
-  select.onchange = sync;
+  select.onchange = () => { error.textContent = ''; sync(); };
   refresh();
   return {
-    node:el('div',{class:'template-picker'},field('文章模板',select),el('div',{class:'chips'},add,edit,remove),error),
-    values() {
+    node:el('div',{class:'template-picker'},field('文章模板',select),el('div',{class:'chips'},add,edit,remove,publish,copy,withdraw),error),
+    async values() {
       if (select.value === 'blank') return {body:''};
-      const item = current();
-      if (!item) return {};
+      let item, body;
+      try {
+        const chosen = select.value;
+        item = shared() ? await fetchShared() : current();
+        if (chosen !== select.value || !select.isConnected) return null;
+        if (!item) return {};
+        body = await composeTemplate(item);
+      } catch (err) { error.textContent = err.message; return null; }
+      if (body === null) return null;
       const values = {};
       for (const key of ['summary','body',...Object.keys(templateFields[type])]) values[key] = item[key] || '';
-      return values;
+      return {...values,body};
     },
   };
 }
@@ -762,10 +838,15 @@ function openNew(cat, draft) {
     slot.replaceChildren(...(picker ? [picker.node] : []));
   }
   choose(state.category === 'projects' ? 'projects' : 'resource');
-  const confirmBtn = el('button',{class:'btn',type:'button',onclick:()=>{
+  const confirmBtn = el('button',{class:'btn',type:'button',onclick:async()=>{
+    confirmBtn.disabled = true;
+    const choice = selected;
+    const values = draft || (picker ? await picker.values() : {});
+    confirmBtn.disabled = false;
+    if (!values || !modal.open || selected !== choice) return;
     modal.close();
     if (selected === 'experience') newExperience(null,draft);
-    else createFromTemplate(selected,null,draft || picker.values());
+    else createFromTemplate(selected,null,values);
   }},draft ? '导入' : '创建');
   modal.append(el('h2',{},'选择模板'),el('div',{class:'tpl-cards'},cards),slot,
     el('div',{class:'tpl-actions'},el('button',{class:'btn btn-quiet',onclick:()=>modal.close()},'取消'),confirmBtn));
@@ -964,11 +1045,6 @@ function viewEdit() {
     const evidenceOptions = (state.taxonomy?.evidence || []).map((ev) => [ev.id, ev.name]);
 
     const dateFields = [field('日期', input_({ type: 'date', style: 'max-width:180px' }, (e.date || '').slice(0, 10), (v) => { e.date = v ? new Date(v).toISOString() : ''; }))];
-    if (editorIsAdmin) dateFields.push(field('置顶', (() => {
-      const cb = el('input', { type: 'checkbox', ...(e.pinned ? { checked: '' } : {}), style: 'width:20px;height:20px;margin-top:4px' });
-      cb.addEventListener('change', () => { e.pinned = cb.checked; state.dirty = true; });
-      return cb;
-    })()));
     formFields.push(
       field('标题', input_({ placeholder: '经验标题', maxlength: '100' }, e.title, (v) => { e.title = v; })),
       field('摘要', textarea_(2, e.summary, (v) => { e.summary = v; }), '一两句话概括核心结论'),
@@ -1016,6 +1092,10 @@ function viewEdit() {
     );
   }
 
+  const pin = el('input',{type:'checkbox','aria-label':'置顶文章'});
+  pin.checked = !!e.pinned;
+  pin.onchange = () => { e.pinned = pin.checked; state.dirty = true; };
+  const pinControl = editorIsAdmin ? el('label',{class:'chips'},pin,'置顶文章') : null;
   const fallback = textarea_(10, e.body, (value) => { e.body = value; });
   fallback.setAttribute('aria-label', 'Markdown 正文');
   const mount = el('div', { id: 'vditor-mount', hidden: true });
@@ -1044,7 +1124,7 @@ function viewEdit() {
   header.insertBefore(preview,saveBtn);
   header.classList.add('writing-head');
   const form = el('div', { class: 'ed-form writing' },el('div',{class:'manuscript'},...formFields.splice(0,2),bodyField),
-    el('details',{open:innerWidth>760},el('summary',{},'文章设置'),
+    el('details',{open:innerWidth>760},el('summary',{},'文章设置'),pinControl,
       el('button',{type:'button',class:'btn btn-sm btn-quiet',onclick:()=>{
         editTemplate(type,{...e,id:null,name:'',body:_vditor?.getValue() ?? fallback.value},()=>{ statusEl.textContent = '模板已保存到本机'; });
       }},'另存为模板'),...formFields));
@@ -1485,7 +1565,7 @@ function experienceLibrary(items) {
     const list = items.filter(i => (!scope.type || i.experienceType === scope.type) &&
       (!scope.group || directionNames(i).includes(scope.group)) && (!scope.category || scope.category === i.category) &&
       [i.title, i.author, i.summary, i.tags, typeName(i.experienceType), ...directionNames(i), catById(i.category)?.name].join(' ').toLowerCase().includes(scope.q.trim().toLowerCase()));
-    list.sort((a,b) => scope.order === 'title' ? a.title.localeCompare(b.title,'zh-CN') : (b.date || '').localeCompare(a.date || ''));
+    list.sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) || (scope.order === 'title' ? a.title.localeCompare(b.title,'zh-CN') : (b.date || '').localeCompare(a.date || '')));
     heading.textContent = [typeName(scope.type) || '全部经验', scope.group, catById(scope.category)?.name, list.length + ' 篇'].filter(Boolean).join(' / ');
     rows.replaceChildren(...(list.length ? list.map(entryItem) : [el('p',{class:'ed-empty'},'没有匹配的文章')]));
   }
@@ -1586,12 +1666,16 @@ function newExperience(cat, draft) {
   const modal = el('dialog',{class:'tpl-modal tpl-overlay experience-dialog','aria-label':draft ? '导入 Markdown' : '新建经验'});
   const error = el('p',{role:'alert'});
   const picker = draft ? null : templatePicker('experience');
-  const confirm = el('button',{class:'btn',onclick:() => {
+  const confirm = el('button',{class:'btn',onclick:async () => {
     const selected = catById(entry.category);
     if (!selected || !typeName(entry.experienceType)) { error.textContent = '请先选择经验类型、方向和分类'; return; }
+    confirm.disabled = true;
+    const values = draft || await picker.values();
+    confirm.disabled = false;
+    if (!values || !modal.open) return;
     const outline = outlines[entry.experienceType] || [];
     modal.close();
-    createFromTemplate('experience',selected,{body:outline.map(h => '## '+h+'\n\n').join(''),...(draft || picker.values()),
+    createFromTemplate('experience',selected,{body:outline.map(h => '## '+h+'\n\n').join(''),...values,
       experienceType:entry.experienceType, category:selected.id, extraDirectionIds:entry.extraDirectionIds || []});
   }},draft ? '导入' : '开始写作');
   modal.append(el('h2',{},draft ? '导入 Markdown' : '新建经验'),classification(entry,false),

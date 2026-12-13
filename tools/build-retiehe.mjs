@@ -74,7 +74,7 @@ const [{ index, warnings }, crypto, accounts, accountsImport, submissions, kdf, 
 for (const warning of warnings) console.warn(warning);
 const content = Object.create(null);
 const contentShas = Object.create(null);
-for (const { path } of [...index.experience, ...index.projects, ...index.resources]) {
+for (const { path } of [...index.experience, ...index.projects, ...index.resources, ...index.templates]) {
   const source = await read(`docs/${path}`);
   content[path] = JSON.parse(source);
   const canonical = source.replace(/\r\n/g, '\n');

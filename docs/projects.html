@@ -53,9 +53,25 @@
       </div>
       <a class="btn btn-quiet" href="./editor/#/collections/projects/new">登记一个项目</a>
     </header>
-    <div class="toolbar"><div class="chips" id="facets"></div><div id="layout"></div></div>
-    <div class="chips toolbar-tags" id="tag-facets"></div>
-    <div class="card-grid" id="cards" data-layout="grid" aria-live="polite"><div class="skeleton" style="height: 240px"></div></div>
+    <div class="browse">
+      <aside class="filters" id="filters" data-open="false" aria-label="筛选条件">
+        <button class="btn btn-quiet btn-sm filters-toggle" type="button" aria-expanded="false" aria-controls="filter-body">筛选条件</button>
+        <div class="filter-body" id="filter-body">
+          <div class="filter-group"><h2>关键词</h2><input class="input" id="keyword" type="search" aria-label="关键词" placeholder="搜索标题、摘要或标签"></div>
+          <div class="filter-group"><h2>项目状态</h2><div class="chips" id="facets"></div></div>
+          <div class="filter-group"><h2>标签</h2><div class="chips" id="tag-facets"></div></div>
+        </div>
+      </aside>
+      <section aria-labelledby="results-title">
+        <h2 class="sr-only" id="results-title">项目列表</h2>
+        <div class="results-bar">
+          <p class="results-count" id="results-count" aria-live="polite">正在读取…</p>
+          <div class="chips" id="order" role="group" aria-label="排序"></div>
+          <div id="layout"></div>
+        </div>
+        <div class="card-grid" id="cards"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+      </section>
+    </div>
   </main>
   <footer class="site-footer"></footer>
   <noscript><p class="wrap state">浏览档案需要启用 JavaScript。</p></noscript>

@@ -106,7 +106,11 @@ export function initReviews({ localPreview = false }) {
           fields.classification = describe(fields);
           if (old && describe(old) !== fields.classification) fields.classification = describe(old) + ' → ' + fields.classification;
         }
-        const labels = { classification:'文章归属', function: '功能', tags: '标签', evidence: '验证程度', links: '相关链接',
+        if (fields.templateType) {
+          fields.templateType = {experience:'经验分享',resource:'资料推荐',projects:'项目记录'}[fields.templateType];
+          fields.blocks = (fields.blocks || []).map(b=>[b.kind,b.label,b.content].filter(Boolean).join(' · ')).join('\n\n');
+        }
+        const labels = { templateType:'模板类型', blocks:'正文区块', summary:'摘要', classification:'文章归属', function: '功能', tags: '标签', evidence: '验证程度', links: '相关链接',
           season: '赛季', area: '领域', status: '状态', reuse: '复用说明', docs: '项目文档', repository: '仓库',
           kind: '类型', publisher: '来源', url: '资料链接', author: '作者', date: '日期' };
         const rows = Object.entries(labels).filter(([key]) => fields[key] != null && fields[key] !== '');
@@ -119,7 +123,7 @@ export function initReviews({ localPreview = false }) {
       }
     });
     const card = el('article', { class: 'review-item' },
-      el('h3', { class: 'review-title' }, item.title || '无标题'),
+      el('h3', { class: 'review-title' }, (item.path.startsWith('content/templates/') ? '团队模板 · ' : '') + (item.title || '无标题')),
       el('p', { class: 'review-meta' }, `${item.author || item.username} · ${item.baseSha ? '修改已发布文章' : '新文章'} · ${new Date(item.createdAt).toLocaleString('zh-CN')}`),
       item.summary ? el('p', { class: 'review-summary' }, item.summary) : null,
       preview, error, el('div', { class: 'review-actions' }, approve), item.status === 'pending' ? rejection : null);
