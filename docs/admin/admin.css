@@ -120,7 +120,6 @@
 .console-nav { position:sticky; top:92px; display:grid; gap:5px }
 .console-nav a { padding:12px 18px; font-size:14px; border-radius:12px; color:var(--muted); transition:background .2s,color .2s }
 .console-nav a:hover { background:var(--accent-soft) }
-.console-nav a[aria-current] { background:var(--ink); color:var(--bg) }
 .console-panels > div { scroll-margin-top:100px; animation:rise .32s var(--ease) }
 .console-panels > div[hidden] { display:none }
 .console-panels .panel { min-width:0; overflow-wrap:anywhere }
