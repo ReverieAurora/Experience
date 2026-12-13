@@ -72,6 +72,10 @@ function open() {
 }
 
 export function initSearch() {
+  document.addEventListener('archive-updated', () => {
+    items = [];
+    if (dialog.open) loadIndex().then(index => { items = buildItems(index); render(); });
+  });
   input = el('input', { type: 'search', placeholder: '搜索经验、项目和资料', autocomplete: 'off', 'aria-label': '搜索', role: 'combobox', 'aria-controls': 'search-results', 'aria-expanded': 'true' });
   results = el('div', { class: 'search-results', id: 'search-results', role: 'listbox', 'aria-label': '搜索结果' });
   dialog = el('dialog', { class: 'search-dialog', 'aria-label': '搜索' },

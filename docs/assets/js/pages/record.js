@@ -1,12 +1,21 @@
 import {
-  $, $$, el, category as findCategory, functionName, evidenceBadge, editUrl, formatDate, loadIndex, loadError,
+  $, $$, el, category as findCategory, functionName, evidenceBadge, editUrl, formatDate, loadIndex, refreshIndex, loadError,
   metricText, pad, rangeValues, safeHttps, reducedMotion,
 } from '../core.js';
 import { initShell, reveal } from '../shell.js?v=544ff4c';
 import { renderMarkdown } from '../markdown.js';
 import { entryRow } from '../entries.js';
 
-initShell('record');
+let tocObserver, updateProgress, reaction;
+initShell('record',async () => {
+  const fresh = await refreshIndex();
+  await showRecord(fresh,true);
+  if (fresh.byId.get(id)?.experienceType === 'pitfall' || article.querySelector('[data-score]')) {
+    const {counts} = await import('../reactions.js');
+    updateScores(await counts(true));
+  }
+  return '档案已更新';
+});
 const article = $('#article');
 const params = new URLSearchParams(location.search);
 const id = params.get('id') || '';
@@ -26,7 +35,7 @@ function notFound(message = '编号不存在，或这条记录已被移除。') 
 }
 
 async function loadBody(entry) {
-  const response = await fetch(`/content.node.js?path=${encodeURIComponent(entry.path)}`, { credentials: 'include', cache: 'no-store' });
+  const response = await fetch(`/content.node.js?path=${encodeURIComponent(entry.path)}`, { credentials: 'include', cache: 'no-store', signal:AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -36,13 +45,13 @@ function tableOfContents(prose) {
   if (headings.length < 2) return null;
   const links = headings.map((heading) => el('a', { href: `#${heading.id}`, class: heading.tagName === 'H3' ? 'sub' : null }, heading.textContent));
   if ('IntersectionObserver' in window) {
-    const observer = new IntersectionObserver((entries) => {
+    tocObserver = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         links.forEach((link) => link.classList.toggle('is-active', decodeURIComponent(link.hash.slice(1)) === entry.target.id));
       }
     }, { rootMargin: '-15% 0px -70% 0px' });
-    headings.forEach((heading) => observer.observe(heading));
+    headings.forEach((heading) => tocObserver.observe(heading));
   }
   return el('div', { class: 'toc-block' }, el('h2', {}, '目录'), el('nav', { class: 'toc', 'aria-label': '文章目录' }, links));
 }
@@ -55,7 +64,7 @@ function trackProgress() {
   };
   addEventListener('scroll', update, { passive: true });
   addEventListener('resize', update, { passive: true });
-  update();
+  return update;
 }
 
 function copyLinkButton() {
@@ -70,7 +79,11 @@ function copyLinkButton() {
   return button;
 }
 
-function renderExperience(index, entry, data) {
+function updateScores(values) {
+  article.querySelectorAll('[data-score]').forEach(node=>{ node.textContent = '💩 '+(values[node.dataset.score] || 0); });
+}
+
+function renderExperience(index, entry, data, refreshing) {
   const cat = findCategory(index, entry.category);
   const experienceType = index.taxonomy.experienceTypes?.find((item) => item.id === entry.experienceType)?.name;
   const back = new URLSearchParams(params.get('back') || '');
@@ -137,11 +150,9 @@ function renderExperience(index, entry, data) {
     el('div', {}, specs.length ? el('dl', { class: 'specs' }, specs) : null, prose, foot,
       related.length ? el('section', { class: 'related' }, el('h2', {}, `更多相关经验`), el('div', { class: 'entry-list' }, related)) : null),
     aside));
-  reveal([prose, foot, ...related]);
-  if (article.querySelector('[data-score]')) {
-    import('../reactions.js').then(m=>m.counts()).then(values=>{
-      article.querySelectorAll('[data-score]').forEach(node=>{ node.textContent = '💩 '+(values[node.dataset.score] || 0); });
-    }).catch(()=>{});
+  if (!refreshing) reveal([prose, foot, ...related]);
+  if (!refreshing && article.querySelector('[data-score]')) {
+    import('../reactions.js').then(m=>m.counts()).then(updateScores).catch(()=>{});
   }
 }
 
@@ -170,15 +181,23 @@ function renderProject(index, entry, data) {
         el('a', { class: 'btn btn-quiet btn-sm', href: editUrl(entry) }, '编辑项目'), copyLinkButton()))));
 }
 
-try {
-  const index = await loadIndex();
+async function showRecord(index, refreshing = false) {
   const entry = index.byId.get(id);
-  if (!entry) notFound();
+  if (!entry) {
+    tocObserver?.disconnect();
+    if (reaction) (await reaction).hidden = true;
+    notFound();
+  }
   else {
     const data = await loadBody(entry);
-    if (entry.category) renderExperience(index, entry, data);
+    tocObserver?.disconnect();
+    if (entry.category) renderExperience(index, entry, data, refreshing);
     else renderProject(index, entry, data);
-    trackProgress();
+    if (refreshing) {
+      article.querySelectorAll('.rise,.reveal').forEach(node=>node.classList.remove('rise','reveal'));
+    }
+    updateProgress ||= trackProgress();
+    updateProgress();
     for (const image of article.querySelectorAll('.prose img')) {
       const open = () => {
         const zoom = el('dialog',{class:'image-zoom','aria-label':image.alt || '图片预览'},image.cloneNode());
@@ -200,11 +219,16 @@ try {
       pre.before(copy);
     }
     if (entry.category && entry.experienceType === 'pitfall') {
-      import('../pitfall.js').then(({ mountReaction }) => mountReaction(article, entry.id))
-        .catch(error => console.error('投掷按钮加载失败', error));
-    }
-    if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+      reaction ||= import('../pitfall.js').then(({ mountReaction }) => mountReaction(article, entry.id));
+      reaction.then(host=>{ host.hidden = false; }).catch(error=>{
+        reaction = null;
+        console.error('投掷按钮加载失败', error);
+      });
+    } else if (reaction) (await reaction).hidden = true;
+    if (!refreshing && location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth' });
   }
-} catch {
+}
+
+try { await showRecord(await loadIndex()); } catch {
   notFound(loadError);
 }

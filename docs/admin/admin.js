@@ -1,10 +1,32 @@
-import { $, el, loadSite, loadIndex } from '../assets/js/core.js';
+import { $, el, loadSite, refreshSite, loadIndex, refreshIndex } from '../assets/js/core.js';
 import { initShell } from '../assets/js/shell.js?v=544ff4c';
 import { initAccounts } from './accounts.js';
-import { initReviews } from './reviews.js';
+import { initReviews, refreshReviews } from './reviews.js';
 
 window.__rfnAdminBoot?.started();
-initShell('admin');
+initShell('admin',async () => {
+  const site = await refreshSite();
+  if (!site.admin || site.admin.login !== (await loadSite()).admin?.login) {
+    location.replace('/oauth/admin/start.node.js?next=/admin/');
+    return;
+  }
+  const panel = location.hash.slice(1);
+  if (panel === 'reviews') {
+    await refreshReviews();
+  } else if (panel === 'members') {
+    await initAccounts(true);
+  } else if (panel === 'sync') {
+    await loadStatus(site);
+  } else if (panel === 'content') {
+    await refreshIndex();
+    await loadTaxonomy();
+  } else {
+    _dashboardPromise = null;
+    await Promise.all([refreshIndex(),loadAdminDashboard()]);
+    await Promise.all([loadStats(),loadCommits(),loadDeploy()]);
+  }
+  return '当前栏目已更新';
+});
 
 let _dashboardPromise;
 

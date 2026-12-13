@@ -1,8 +1,12 @@
-import { $, el, loadIndex, loadError, pad, reducedMotion } from '../core.js';
+import { $, el, loadIndex, refreshIndex, loadError, pad, reducedMotion } from '../core.js';
 import { initShell, reveal } from '../shell.js?v=544ff4c';
 import { entryRow } from '../entries.js';
 
-initShell('home');
+initShell('home',async () => {
+  const index = await refreshIndex();
+  renderHome(index,true);
+  return '首页已更新';
+});
 
 // Hero light follows the pointer with easing.
 const hero = $('.hero');
@@ -28,17 +32,18 @@ if (!reducedMotion.matches && matchMedia('(pointer: fine)').matches) {
 
 function countUp(node, value) {
   if (reducedMotion.matches || value === 0) { node.textContent = value; return; }
+  const from = Number(node.textContent) || 0;
+  if (from === value) return;
   const start = performance.now();
   const step = (now) => {
     const t = Math.min(1, (now - start) / 1200);
-    node.textContent = Math.round(value * (1 - (1 - t) ** 4));
+    node.textContent = Math.round(from + (value-from) * (1 - (1 - t) ** 4));
     if (t < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
 
-try {
-  const index = await loadIndex();
+function renderHome(index,refreshing = false) {
   const [experience, projects, resources] = [...$('#stats').querySelectorAll('b')];
   countUp(experience, index.experience.length);
   countUp(projects, index.projects.length);
@@ -48,6 +53,7 @@ try {
     el('a',{class:'type-link',href:'./experience.html?type='+encodeURIComponent(type.id)},
       el('span',{class:'latin'},pad(i+1)),el('strong',{},type.name),
       el('span',{},index.experience.filter(x=>x.experienceType===type.id).length+' 篇 ↗')));
+  $('.type-links')?.remove();
   $('#tiles').before(el('nav',{class:'type-links','aria-label':'按经验类型浏览'},types));
   const tiles = index.taxonomy.directions.map((d,i) => {
     const categories = index.taxonomy.categories.filter(c => c.direction === d.id);
@@ -58,25 +64,27 @@ try {
       el('div',{class:'meta'},el('span',{},count+' 篇'),el('span',{class:'go'},'↗')));
   });
   $('#tiles').replaceChildren(...tiles);
-  reveal(tiles, 0.08);
+  if (!refreshing) reveal(tiles, 0.08);
 
-  // 按最新排序（首页不做置顶优先，按时间直接展示）
   const shelf = el('div',{class:'shelf'});
   for (const [key,title] of [['projects','项目记录'],['resources','资料推荐']]) {
     shelf.append(el('section',{},el('a',{class:'text-link',href:'./'+key+'.html'},title+' ↗'),
       index[key].slice(0,3).map(row => el('a',{href:key==='projects' ? './record.html?id='+encodeURIComponent(row.id) :
         (/^https:\/\//i.test(row.url) ? row.url : './resources.html')},row.title))));
   }
+  $('.shelf')?.remove();
   $('#recent').after(shelf);
   const recent = index.experience.slice(0, 5).map((entry) => entryRow(index, entry));
   $('#recent').replaceChildren(...(recent.length ? recent : [el('p', { class: 'state' }, el('strong', {}, '还没有经验'), '打开编辑后台写下第一篇。')]));
-  reveal(recent);
+  if (!refreshing) reveal(recent);
   if (recent.some(row => row.querySelector('[data-score]'))) {
-    import('../reactions.js').then(m=>m.counts()).then(values=>{
+    import('../reactions.js').then(m=>m.counts(refreshing)).then(values=>{
       document.querySelectorAll('[data-score]').forEach(node=>{ node.textContent = '💩 '+(values[node.dataset.score] || 0); });
     }).catch(()=>{});
   }
-} catch {
+}
+
+try { renderHome(await loadIndex()); } catch {
   $('#tiles').replaceChildren(el('p', { class: 'state' }, loadError));
   $('#recent').replaceChildren();
 }

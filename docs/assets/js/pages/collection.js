@@ -1,9 +1,12 @@
 // Projects and resources: filterable card collections.
-import { $, el, loadIndex, loadError, recordUrl, safeHttps } from '../core.js';
+import { $, el, loadIndex, refreshIndex, loadError, recordUrl, safeHttps } from '../core.js';
 import { initShell, initFilterDrawer, layoutToggle, reveal } from '../shell.js?v=544ff4c';
 
 const kind = document.body.dataset.collection;
-initShell(kind);
+initShell(kind,async () => {
+  renderCollection(await refreshIndex(),true);
+  return kind === 'projects' ? '项目记录已更新' : '资料推荐已更新';
+});
 initFilterDrawer();
 
 const cards = $('#cards');
@@ -40,8 +43,7 @@ function resourceCard(resource) {
 
 const lower = (s) => String(s || '').toLowerCase();
 
-try {
-  const index = await loadIndex();
+function renderCollection(index,refreshing = false) {
   const items = index[kind];
 
   // ── Facet (status for projects, area for resources) ──────────────────────
@@ -52,6 +54,7 @@ try {
   keyword.value = params.get('q') || '';
   let order = ['title','oldest'].includes(params.get('order')) ? params.get('order') : 'recent';
   keyword.oninput = () => { pushUrl(); draw(); };
+  $('#order').replaceChildren();
   for (const [id,label] of [['recent','最新优先'],['oldest','最早优先'],['title','标题 A–Z']]) {
     $('#order').append(el('button',{class:'chip','aria-pressed':String(order === id),onclick:event=>{
       order = id;
@@ -147,12 +150,15 @@ try {
     });
     const empty = kind === 'projects' ? '还没有项目记录' : '还没有推荐资料';
     cards.replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'state' }, el('strong', {}, items.length ? '没有匹配的结果' : empty), items.length ? el('a',{href:location.pathname},'清除筛选') : '可以在编辑后台添加。')]));
-    reveal(nodes, 0.05);
+    if (!refreshing) reveal(nodes, 0.05);
   }
 
   renderFacets();
   renderTagFacets();
   draw();
-} catch {
+  refreshing = false;
+}
+
+try { renderCollection(await loadIndex()); } catch {
   cards.replaceChildren(el('p', { class: 'state' }, loadError));
 }

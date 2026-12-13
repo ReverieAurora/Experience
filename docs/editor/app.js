@@ -2,7 +2,7 @@ import { includeInlineOption, inlineOptionName, validArticleOption } from '../as
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
 import { blockEditor, composeTemplate } from './template-blocks.js';
-import { el, $, loadSite, safeHttps } from '../assets/js/core.js';
+import { el, $, loadSite, refreshSite, safeHttps, categoryToggle, svg, icons } from '../assets/js/core.js';
 import './vendor/vditor/dist/js/i18n/zh_CN.js';
 import { initShell } from '../assets/js/shell.js?v=544ff4c';
 
@@ -413,13 +413,11 @@ const workspaceIdentity = site => JSON.stringify([site.admin?.login,site.user?.u
 
 // Discard stale responses if the user moved to another view or started editing.
 async function refreshEditor() {
-  if (!state.index) return location.reload();
+  if (!state.index) return init(true);
   if (state.saving) return '正在保存，请稍后刷新';
   const view = $('#app').firstElementChild;
   const current = () => view.isConnected && !state.saving;
-  const response = await fetch('/site.node.js',{cache:'no-store',signal:AbortSignal.timeout(12000)});
-  if (!response.ok) throw new Error('无法核对当前账号，请稍后重试。');
-  const site = await response.json();
+  const site = await refreshSite();
   if (!current()) return;
   if (workspaceIdentity(site) !== workspaceIdentity(await loadSite())) {
     persistDraft();
@@ -1261,7 +1259,7 @@ function categoryCard(cat, onDelete, onDirty, directionOptions) {
   const card = el('div', { class: 'tx-card' });
   const render = () => {
     const header = el('div', { class: 'tx-card-header' },
-      el('button', { class: 'tx-toggle', type: 'button' }, open ? '▾' : '▸'),
+      el('button', { class: 'cat-expand', type: 'button', 'aria-expanded':String(open), 'aria-label':(open ? '收起' : '展开')+cat.name }, svg(icons.chevron)),
       inlineEdit(cat.name, (v) => { cat.name = v; cat.id ||= toSlug(v); onDirty(); }, '分类名'),
       el('span', { class: 'tx-group-wrap' },
         el('span', { class: 'tx-label' }, '组：'),
@@ -1269,7 +1267,7 @@ function categoryCard(cat, onDelete, onDirty, directionOptions) {
       el('span', { class: 'tx-id' }, cat.id || '—'),
       el('button', { class: 'tx-del', type: 'button', title: '删除分类', onclick: onDelete }, '×'));
 
-    header.querySelector('.tx-toggle').addEventListener('click', () => { open = !open; render(); });
+    header.querySelector('.cat-expand').addEventListener('click', () => { open = !open; render(); });
 
     if (!open) { card.replaceChildren(header); return; }
 
@@ -1487,13 +1485,14 @@ function render() {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 
-async function init() {
+async function init(retry = false) {
   const app = document.getElementById('app');
   try {
-    initShell('editor',refreshEditor);
+    if (!retry) initShell('editor',refreshEditor);
+    else app.replaceChildren(el('p',{class:'ed-load-msg'},'重新连接…'));
     // Use the same fresh site response that supplies the shared header. Editor
     // permissions must never come from cached identity or failed JSON requests.
-    const site = await loadSite();
+    const site = retry ? await refreshSite() : await loadSite();
     if (!site.repo || typeof site.oauth !== 'boolean') {
       throw new Error('无法读取站点配置，请稍后重试。');
     }
@@ -1525,7 +1524,7 @@ async function init() {
   } catch (error) {
     app.replaceChildren(el('div', { class: 'ed-empty' },
       el('p', { role: 'alert' }, error.message || '初始化失败'),
-      el('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, '重试')));
+      el('button', { class: 'btn', type: 'button', onclick: () => init(true) }, '重试')));
   }
 }
 
@@ -1683,13 +1682,8 @@ function experienceLibrary(items) {
         refresh();
         if (matchMedia('(max-width:760px)').matches) tree.parentElement.open = false;
       }},name);
-    const toggle = el('button',{class:'cat-expand','aria-label':'展开或收起'+name,'aria-expanded':String(!panel.hidden),
-      onclick: () => {
-        panel.hidden = !panel.hidden;
-        if (panel.hidden) opened.delete(key); else opened.add(key);
-        toggle.setAttribute('aria-expanded',String(!panel.hidden));
-      }},'▸');
-    return el('div',{},el('div',{class:'cat-group-summary'},select,children.length ? toggle : null),panel);
+    const toggle = children.length ? categoryToggle(name, panel, opened, key) : null;
+    return el('div',{},el('div',{class:'cat-group-summary'},select,toggle),panel);
   }
   tree.append(branch('全部经验'), ...state.taxonomy.experienceTypes.map(t =>
     branch(t.name,t.id,'','',state.taxonomy.directions.map(d =>

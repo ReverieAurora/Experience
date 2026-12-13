@@ -151,7 +151,6 @@
 
 .tx-card { border: 1px solid var(--line, #d8d4cc); border-radius: 10px; background: var(--bg-raised, #faf8f4); overflow: hidden; }
 .tx-card-header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; flex-wrap: wrap; }
-.tx-toggle { background: none; border: none; cursor: pointer; color: var(--muted, #777); font-size: 14px; padding: 2px 4px; }
 .tx-del { background: none; border: none; cursor: pointer; color: #c24a3a; font-size: 16px; line-height: 1; padding: 4px 6px; border-radius: 4px; opacity: .5; }
 .tx-del:hover { opacity: 1; background: rgb(194 74 58 / .1); }
 

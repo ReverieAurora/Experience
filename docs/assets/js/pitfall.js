@@ -439,4 +439,5 @@ export async function mountReaction(article, id) {
     plusOne();
     throwPoop();
   });
+  return host;
 }

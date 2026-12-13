@@ -50,27 +50,34 @@ async function resolveItem(item, status, details) {
   });
 }
 
+export let refreshReviews;
 export function initReviews({ localPreview = false }) {
   _localPreview = localPreview;
   const container = $('#reviews-list');
   const count = $('#review-count');
   const refresh = $('#reviews-refresh');
 
-  async function load() {
+  async function load(inPlace = false) {
+    if (refresh.disabled) return;
     refresh.disabled = true;
-    container.replaceChildren(el('span', { class: 'panel-loading' }, el('span', { class: 'loading-spinner', 'aria-hidden': 'true' }), '读取待审核文章…'));
+    if (!inPlace) container.replaceChildren(el('span', { class: 'panel-loading' }, el('span', { class: 'loading-spinner', 'aria-hidden': 'true' }), '读取待审核文章…'));
     try {
       const data = await reviewRequest('/admin/submissions.node.js');
       const submissions = data.submissions || [];
+      if (inPlace && [...container.querySelectorAll('.review-item')].some(card =>
+        card.querySelector('textarea')?.value.trim() && !submissions.some(item=>item.id+'-'+item.status === card.dataset.review)))
+        throw new Error('有稿件状态已变化，请先保留已填写的驳回原因');
       count.textContent = String(submissions.length);
       if (!submissions.length) {
         container.replaceChildren(el('p', { class: 'panel-desc' }, '目前没有待审核文章。'));
         return;
       }
       const list = el('div', { class: 'review-list' });
-      for (const item of submissions) list.append(renderItem(item));
+      const existing = new Map([...container.querySelectorAll('.review-item')].map(card=>[card.dataset.review,card]));
+      for (const item of submissions) list.append(existing.get(item.id+'-'+item.status) || renderItem(item));
       container.replaceChildren(list);
     } catch (error) {
+      if (inPlace) throw error;
       container.replaceChildren(el('p', { class: 'review-error' }, `待审核文章读取失败：${error.message}`));
     } finally { refresh.disabled = false; }
   }
@@ -125,7 +132,7 @@ export function initReviews({ localPreview = false }) {
         body.textContent = `稿件读取失败：${cause.message}。可收起后重试。`;
       }
     });
-    const card = el('article', { class: 'review-item' },
+    const card = el('article', { class: 'review-item', dataset:{review:item.id+'-'+item.status} },
       el('h3', { class: 'review-title' }, (item.path.startsWith('content/templates/') ? '团队模板 · ' : '') + (item.title || '无标题')),
       el('p', { class: 'review-meta' }, `${item.author || item.username} · ${item.baseSha ? '修改已发布文章' : '新文章'} · ${new Date(item.createdAt).toLocaleString('zh-CN')}`),
       item.summary ? el('p', { class: 'review-summary' }, item.summary) : null,
@@ -156,6 +163,10 @@ export function initReviews({ localPreview = false }) {
     return card;
   }
 
-  refresh.addEventListener('click', load);
+  refreshReviews = async () => {
+    if (refresh.disabled) throw new Error('审核列表正在更新');
+    await load(true);
+  };
+  refresh.addEventListener('click', () => refreshReviews().catch(error=>alert(error.message)));
   return load();
 }

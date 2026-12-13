@@ -30,6 +30,7 @@ export function svg(markup) {
 }
 
 export const icons = {
+  chevron: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
   refresh: '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v5h-5M4 20v-5h5"/><path d="M19.3 8a8 8 0 0 0-13.8-1.1M4.7 16a8 8 0 0 0 13.8 1.1"/></svg>',
   search: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>',
   moon: '<svg class="i-moon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20.5 14A8.8 8.8 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg>',
@@ -39,14 +40,41 @@ export const icons = {
   grid: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="4.5" height="4.5" rx="1"/><rect x="9.5" y="2" width="4.5" height="4.5" rx="1"/><rect x="2" y="9.5" width="4.5" height="4.5" rx="1"/><rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1"/></svg>',
 };
 
-function reloadPage() {
-  const edited = $$('#main input:not([type=search]), #main textarea').some(input =>
-    input.type === 'file' ? input.files.length : input.value !== input.defaultValue);
-  if (edited && !confirm('刷新会清空尚未提交的表单内容，继续吗？')) return;
-  location.reload();
+export async function refreshSite() {
+  const response = await fetch('/site.node.js',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
+  if (!response.ok) throw new Error('无法更新账号状态');
+  return response.json();
 }
 
-export function pageRefresh(onRefresh = reloadPage) {
+export function categoryToggle(label, panel, opened, key) {
+  const button = el('button', { type:'button', class:'cat-expand', 'aria-controls':panel.id || null }, svg(icons.chevron));
+  function sync(open) {
+    button.setAttribute('aria-expanded', String(open));
+    button.setAttribute('aria-label', (open ? '收起' : '展开') + label);
+  }
+  sync(!panel.hidden);
+  let motion;
+  button.onclick = () => {
+    const open = !opened.has(key);
+    if (open) opened.add(key);
+    else opened.delete(key);
+    sync(open);
+    const start = panel.getBoundingClientRect().height;
+    motion?.cancel();
+    panel.inert = !open;
+    if (reducedMotion.matches || !panel.animate) { panel.hidden = !open; return; }
+    panel.hidden = false;
+
+    motion = panel.animate([
+      {height:start+'px',opacity:open ? .35 : 1},
+      {height:open ? panel.scrollHeight+'px' : '0px',opacity:open ? 1 : 0}
+    ],{duration:open ? 260 : 180,easing:'cubic-bezier(.22,.72,.23,1)'});
+    motion.onfinish = () => { if (!opened.has(key)) panel.hidden = true; };
+  };
+  return button;
+}
+
+export function pageRefresh(onRefresh) {
   const button = el('button',{class:'icon-btn page-refresh',type:'button',title:'刷新当前页','aria-label':'刷新当前页'},svg(icons.refresh));
   let timeout;
   button.onclick = async () => {
@@ -55,7 +83,10 @@ export function pageRefresh(onRefresh = reloadPage) {
     button.setAttribute('aria-busy','true');
     let message;
     try { sessionStorage.removeItem('rfn.site'); } catch { /* storage is optional */ }
-    try { message = await onRefresh(); }
+    try {
+      const [result] = await Promise.all([onRefresh(),new Promise(resolve=>setTimeout(resolve,360))]);
+      message = result;
+    }
     catch (err) { message = '刷新失败，' + err.message; }
     finally {
       button.disabled = false;
@@ -80,8 +111,24 @@ export function savePreference(key, value) {
 }
 
 let indexPromise;
+export async function refreshIndex() {
+  const fresh = await requestIndex();
+  indexPromise = Promise.resolve(fresh);
+  document.dispatchEvent(new Event('archive-updated'));
+  return fresh;
+}
+
 export function loadIndex() {
-  indexPromise ||= (window.__rfnIndexRequest || fetch('/data/index.node.js', {
+  indexPromise ||= requestIndex(window.__rfnIndexRequest).catch(error => {
+    indexPromise = null;
+    throw error;
+  });
+  window.__rfnIndexRequest = null;
+  return indexPromise;
+}
+
+function requestIndex(preload) {
+  return (preload || fetch('/data/index.node.js', {
     cache:'no-store', signal:AbortSignal.timeout(15000)
   }))
     .then((response) => {
@@ -95,12 +142,7 @@ export function loadIndex() {
         .forEach((entry, i) => { entry.no = i + 1; });
       index.byId = new Map([...index.experience, ...index.projects].map((entry) => [entry.id, entry]));
       return index;
-    }).catch(error => {
-      indexPromise = null;
-      throw error;
     });
-  window.__rfnIndexRequest = null;
-  return indexPromise;
 }
 
 let sitePromise;

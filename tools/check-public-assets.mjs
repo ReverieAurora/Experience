@@ -122,6 +122,25 @@ async function checkBrowser() {
         console.log(path,timing.result.value);
         const refresh = await command('Runtime.evaluate',{expression:"document.querySelectorAll('.site-header button.page-refresh').length"});
         assert.equal(refresh.result.value,1,path+' should have one page refresh button');
+        if (['/','/experience.html','/projects.html','/resources.html'].includes(path)) {
+          const updated = await command('Runtime.evaluate',{awaitPromise:true,expression:`(async()=>{
+            const button = document.querySelector('.page-refresh');
+            await button.onclick();
+            const message = document.querySelector('.refresh-status')?.textContent;
+            return button === document.querySelector('.page-refresh') && !!message && !message.includes('失败');
+          })()`});
+          assert.equal(updated.result?.value,true,path+' refresh should update in place');
+        }
+        if (path === '/experience.html') {
+          const expanded = await command('Runtime.evaluate',{expression:`(()=>{
+            const toggle = document.querySelector('.cat-expand[aria-expanded=false]');
+            const before = location.href;
+            toggle.click();
+            const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+            return location.href === before && toggle.getAttribute('aria-expanded') === 'true' && !panel.hidden;
+          })()`});
+          assert.equal(expanded.result?.value,true,'expanding a category should preserve selection');
+        }
         if (['/experience.html','/projects.html','/resources.html'].includes(path)) {
           const fullWidth = await command('Runtime.evaluate',{expression:'(' + function checkRows() {
             const list = document.querySelector('.browse [data-layout=list]');

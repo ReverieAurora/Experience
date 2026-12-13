@@ -1,6 +1,10 @@
-import { el, svg, pageRefresh } from './core.js';
+import { el, svg, pageRefresh, refreshSite } from './core.js';
 
-document.querySelector('.login-card')?.prepend(pageRefresh());
+document.querySelector('.login-card')?.prepend(pageRefresh(async () => {
+  const site = await refreshSite();
+  if (site.user?.mustChangePassword) return '当前账号需要修改初始密码';
+  return site.user || site.admin ? '账号已登录' : '当前未登录';
+}));
 
 const eye = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
   <path d="M2 12s3.5-6.5 10-6.5 10 6.5 10 6.5-3.5 6.5-10 6.5S2 12 2 12Z"/>

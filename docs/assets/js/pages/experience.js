@@ -1,15 +1,21 @@
-import { $, el, category as findCategory, loadIndex, loadError, evidenceName, rangeTagMap, terms, reducedMotion } from '../core.js';
+import { $, el, category as findCategory, loadIndex, refreshIndex, loadError, evidenceName, rangeTagMap, terms, reducedMotion, categoryToggle } from '../core.js';
 import { initShell, initFilterDrawer, layoutToggle } from '../shell.js?v=544ff4c';
 import { entryRow } from '../entries.js';
 
 import { counts as loadCounts } from '../reactions.js';
 
-initShell('experience', () => {
-  if (state && index) {
-    const query = serialize(state);
-    history.replaceState({sortId,opened:[...expandedExperienceNav],top:scrollY},'',location.pathname + (query ? '?' + query : ''));
-  }
-  location.reload();
+initShell('experience',async () => {
+  const [fresh, scores] = await Promise.all([
+    refreshIndex(),
+    (sortId === 'throws' || $('#results [data-score]')) ? loadCounts(true).catch(()=>null) : null,
+  ]);
+  if (scores) throwCounts = scores;
+  const query = state ? serialize(state) : location.search;
+  index = fresh;
+  state = parse(query);
+  scopeKey = '';
+  commit();
+  return '经验列表已更新';
 });
 
 const decimal = /^-?(?:\d+\.?\d*|\.\d+)$/;
@@ -152,21 +158,7 @@ function parentCategory(key, label, count, selected, onSelect, children) {
     el('span', {}, label), el('span', { class: 'count' }, count));
   select.addEventListener('click', onSelect);
   const panel = el('div', { id: key, class: 'cat-group-children', hidden: !expanded }, children);
-  const arrow = el('button', { class: 'cat-expand', type: 'button', 'aria-controls': key });
-  const update = (open) => {
-    panel.hidden = !open;
-    arrow.setAttribute('aria-expanded', String(open));
-    arrow.setAttribute('aria-label', `${open ? '收起' : '展开'}${label}`);
-    arrow.textContent = '▸';
-  };
-  update(expanded);
-  arrow.addEventListener('click', () => {
-    const open = panel.hidden;
-    if (open) expandedExperienceNav.add(key);
-    else expandedExperienceNav.delete(key);
-    update(open);
-    if (open && !reducedMotion.matches) panel.animate([{height:'0px',opacity:0},{height:panel.scrollHeight+'px',opacity:1}],{duration:250,easing:'ease-out'});
-  });
+  const arrow = categoryToggle(label, panel, expandedExperienceNav, key);
   return el('div', { class: 'cat-group' }, el('div', { class: 'cat-group-summary' }, select, arrow), panel);
 }
 
@@ -507,9 +499,8 @@ try {
   state = parse(location.search);
   let restore;
   try {
-    const refresh = Array.isArray(history.state?.opened) ? history.state : null;
-    const saved = refresh || JSON.parse(sessionStorage.getItem('rfn.return'));
-    if (refresh || (saved?.back === serialize(state) && document.referrer.includes('/record.html'))) {
+    const saved = JSON.parse(sessionStorage.getItem('rfn.return'));
+    if (saved?.back === serialize(state) && document.referrer.includes('/record.html')) {
       restore = saved;
       saved.opened.forEach(k => expandedExperienceNav.add(k));
       sortId = saved.sortId;

@@ -1,3 +1,4 @@
+import { initGlassMotion } from './glass-motion.js';
 // Header, footer, theme, search mount and ambient motion shared by every page.
 import { $, $$, el, svg, icons, pageRefresh, loadSite, readPreference, reducedMotion, savePreference } from './core.js';
 import { initSearch } from './search.js';
@@ -21,7 +22,7 @@ function header(page, onRefresh) {
       el('img', { src: '/assets/img/team-logo.svg', width: 486, height: 416, alt: '' }),
       el('span', {}, el('strong', {}, '机你太美'), el('small', {}, 'Robotics Field Notes'))),
     el('nav', { class: 'site-nav', 'aria-label': '主要导航' },
-      nav.map(([id, href, label]) => el('a', { href, 'aria-current': id === page || (page === 'record' && id === document.body.dataset.section) ? 'page' : null }, label))),
+      nav.map(([id, href, label]) => el('a', { href, 'aria-current': id === page || (page === 'record' && id === document.body.dataset.section) ? 'page' : null }, el('span',{class:'nav-glass','aria-hidden':'true'}),label))),
     el('div', { class: 'header-actions' }, searchButton, pageRefresh(onRefresh), themeButton, adminBtn, accountButton(), page === 'editor' ? null : write));
 }
 
@@ -163,6 +164,7 @@ export function initShell(page, onRefresh) {
   initTheme();
   initSearch();
   initSpotlight();
+  initGlassMotion();
   try {
     if (Object.keys(localStorage).some(key => key.startsWith('rfn.throws.') && key.includes('.batch.'))) {
       import('./reactions.js').catch(() => {});
@@ -194,9 +196,9 @@ export function layoutToggle(collection) {
   apply(readPreference(key) === 'grid' ? 'grid' : 'list');
   for (const button of buttons) {
     button.addEventListener('click', () => {
-      const update = () => apply(button.dataset.view);
-      if (document.startViewTransition && !reducedMotion.matches) document.startViewTransition(update).ready.catch(() => {});
-      else update();
+      if (collection.dataset.layout === button.dataset.view) return;
+      apply(button.dataset.view);
+      if (!reducedMotion.matches) collection.animate([{opacity:.65,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:250,easing:'ease-out'});
       savePreference(key, button.dataset.view);
     });
   }

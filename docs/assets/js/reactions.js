@@ -44,14 +44,15 @@ async function request(path, options) {
   if (!res.ok) throw Object.assign(Error('同步失败'),{status:res.status});
   return res.json();
 }
-export async function counts() {
+export async function counts(fresh = false) {
   await ready;
   const key = prefix + 'ranking';
   const cache = read(key);
-  if (!cache || Date.now() - cache.time >= interval) {
+  if (fresh || !cache || Date.now() - cache.time >= interval) {
     ranking ||= request(endpoint).then(data => {
       if (!data.counts) throw Error('暂无排行');
       write(key,{time:Date.now(), values:data.counts});
+      for (const id of subscribers.keys()) if (Number.isSafeInteger(data.counts[id])) confirmed(id,data.counts[id]);
       return data.counts;
     }).finally(() => { ranking = null; });
     await ranking;

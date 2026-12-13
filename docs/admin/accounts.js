@@ -53,12 +53,13 @@ function renderAccounts() {
   }) : [el('tr', {}, el('td', { colspan: 5, class: 'empty' }, users.length ? '没有匹配的账号。' : '尚未创建队员账号。'))]));
 }
 accountFilter?.addEventListener('input', renderAccounts);
-export async function initAccounts() {
+export async function initAccounts(refreshing = false) {
   try {
     const data = await adminApi('/users');
     users = data.users;
     renderAccounts();
   } catch (error) {
+    if (refreshing) throw error;
     usersBody.replaceChildren(el('tr', {}, el('td', { colspan: 5, class: 'empty' }, error.message)));
   }
 }
