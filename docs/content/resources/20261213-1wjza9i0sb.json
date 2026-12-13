@@ -1,7 +1,7 @@
 {
   "title": "Ozone使用无线DAPlink调试的解决方案",
   "area": "控制",
-  "kind": "",
+  "kind": "教程",
   "publisher": "RoboMaster社区",
   "summary": "使用vscode+openocd+ozone工具链的关键一步",
   "url": "https://bbs.robomaster.com/article/1638268?source=1",
