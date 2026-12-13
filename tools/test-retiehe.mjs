@@ -542,3 +542,16 @@ test('team templates validate block types and stay separate from articles', asyn
     assert.equal(res.statusCode,status,res.body);
   }
 });
+
+test('optional metadata accepts inline choices and rejects malformed or stale IDs', async () => {
+  const route = await readFile(join(out,'editor/submissions.node.js'),'utf8');
+  const token = await (await signingFns()).signToken({gh:'teamtwo',aud:'__Host-fn_session',e:Date.now()+60000},secret);
+  for (const [fn,evidence,status] of [['custom:','',409],['','unknown',409],['','custom: a',409],
+    ['custom:载荷控制','custom:现场联调',201]]) {
+    const res = createResponse();
+    const entry = {title:'联调记录',category:'control',experienceType:'practice',function:fn,evidence};
+    await runRoute(route,{method:'POST',query:{},cookies:{'__Host-fn_session':token},headers:{origin:env.PUBLIC_URL},
+      body:{path:'content/experience/control/test-options.json',entry}},res);
+    assert.equal(res.statusCode,status,res.body);
+  }
+});

@@ -1,3 +1,4 @@
+import { includeInlineOption, validArticleOption } from '../docs/assets/js/article-options.js';
 // Builds docs/data/index.json from docs/content/**. Zero dependencies.
 // Usage: node tools/build.mjs
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
@@ -52,7 +53,7 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
   const warnings = [];
   const warn = (file, message) => warnings.push(`${relative(docsRoot, file).split(sep).join('/')}: ${message}`);
   const taxonomy = await readContent(join(contentRoot, 'taxonomy.json'));
-  const evidenceIds = new Set((taxonomy.evidence || []).map((item) => item.id));
+  taxonomy.evidence ||= [];
   const experienceTypes = new Map((taxonomy.experienceTypes || []).map((item) => [item.id, item]));
   const directions = new Map((taxonomy.directions || []).map((item) => [item.id, item]));
   const defaultExperienceType = taxonomy.experienceTypes?.[0]?.id || 'selection';
@@ -135,14 +136,16 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
       const { data } = entry;
       const category = taxonomy.categories.find(c => c.id === (data.category || folder));
       if (!category) throw new Error(file + ' 分类不存在');
-      const functions = new Set((category.functions || []).map(item => item.id));
+      category.functions ||= [];
+      includeInlineOption(category.functions, data.function);
+      includeInlineOption(taxonomy.evidence, data.evidence);
       const directionId = category.direction || [...directions.values()].find(d => d.name === category.group)?.id;
       const { extraDirectionIds = [] } = data;
       if (!directions.has(directionId) || !Array.isArray(extraDirectionIds) || extraDirectionIds.some(id => !directions.has(id)))
         throw new Error(file + ' 文章方向无效');
       const directionIds = [...new Set([directionId, ...extraDirectionIds])];
-      if (data.function && !functions.has(data.function)) warn(file, `功能 "${data.function}" 不在「${category.name}」的分类配置中`);
-      if (data.evidence && !evidenceIds.has(data.evidence)) warn(file, `验证程度 "${data.evidence}" 未定义`);
+      if (!validArticleOption(data.function, category.functions)) warn(file, `功能 "${data.function}" 不在「${category.name}」的分类配置中`);
+      if (!validArticleOption(data.evidence, taxonomy.evidence)) warn(file, `验证程度 "${data.evidence}" 未定义`);
       const experienceType = text(data.experienceType) || defaultExperienceType;
       if (!experienceTypes.has(experienceType)) throw new Error(file + ' 经验类型未定义 ' + experienceType);
       const { tags, values } = readTags(file, data.tags);
@@ -161,7 +164,7 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
         summary: text(data.summary) || body.slice(0, 90),
         function: text(data.function),
         tags,
-        evidence: text(data.evidence) || 'none',
+        evidence: data.evidence === undefined ? 'none' : text(data.evidence),
         values,
         author: text(data.author),
         date: date(data.date),

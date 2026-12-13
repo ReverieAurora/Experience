@@ -67,8 +67,8 @@ const outputs = {
 const read = (path) => readFile(resolve(root, path), 'utf8');
 const site = JSON.parse(await read('docs/site.json'));
 site.branch = env.RTH_CONTENT_BRANCH || 'feature/retiehe-compatible';
-const [{ index, warnings }, crypto, accounts, accountsImport, submissions, kdf, runtime, inscription] = await Promise.all([
-  buildIndex(), read('tools/retiehe/crypto.js'), read('tools/retiehe/accounts.js'), read('tools/retiehe/accounts-import.js'), read('tools/retiehe/submissions.js'),
+const [{ index, warnings }, crypto, accounts, accountsImport, submissions, articleOptions, kdf, runtime, inscription] = await Promise.all([
+  buildIndex(), read('tools/retiehe/crypto.js'), read('tools/retiehe/accounts.js'), read('tools/retiehe/accounts-import.js'), read('tools/retiehe/submissions.js'), read('docs/assets/js/article-options.js'),
   read('tools/retiehe/vendor/scrypt.js'), read('tools/retiehe/runtime.js'), read('docs/assets/img/inscription.svg'),
 ]);
 for (const warning of warnings) console.warn(warning);
@@ -104,7 +104,7 @@ const setups = {
 const passwordHandlers = new Set(['auth-login', 'auth-password', 'api/admin/users.node', 'api/admin/users/import.node', 'api/admin/users/manage.node']);
 const reviewHandlers = new Set(['editor-read', 'editor-submissions', 'admin-submissions']);
 const source = await Promise.all(Object.entries(outputs).map(async ([target, handler]) => [target,
-  `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n${passwordHandlers.has(handler) ? kdf : ''}\n${accounts}\n${reviewHandlers.has(handler) ? submissions : ''}\n${handler === 'api/admin/users/import.node' ? accountsImport : ''}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
+  `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n${passwordHandlers.has(handler) ? kdf : ''}\n${accounts}\n${reviewHandlers.has(handler) ? articleOptions.replace(/^export /gm, '') + '\n' + submissions : ''}\n${handler === 'api/admin/users/import.node' ? accountsImport : ''}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
 ]));
 const adminBundle = await esbuild({
   entryPoints: [resolve(root, 'docs/admin/admin.js')],

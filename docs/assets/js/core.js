@@ -114,6 +114,7 @@ export function evidenceName(index, id) {
   return index.taxonomy.evidence.find((item) => item.id === id)?.name || '未验证';
 }
 export function evidenceBadge(index, entry) {
+  if (entry.evidence === '' && !entry.sample) return null;
   if (entry.sample) return el('span', { class: 'badge', 'data-level': 'sample', title: '演示数据，不代表实测' }, '示例');
   return el('span', { class: 'badge', 'data-level': entry.evidence }, evidenceName(index, entry.evidence));
 }

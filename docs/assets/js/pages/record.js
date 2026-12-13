@@ -111,7 +111,7 @@ function renderExperience(index, entry, data) {
   const links = (data.links || []).map((link) => ({ label: link.label || link.url, href: safeHttps(link.url) })).filter((link) => link.href);
   const related = index.experience
     .filter((other) => other.id !== entry.id && (other.directionIds || [other.directionId]).some(id => (entry.directionIds || [entry.directionId]).includes(id)))
-    .map((other) => ({ other, score: (other.category === entry.category ? 3 : 0) + other.tags.filter((tag) => entry.tags.includes(tag)).length + (other.function === entry.function ? 1 : 0) }))
+    .map((other) => ({ other, score: (other.category === entry.category ? 3 : 0) + other.tags.filter((tag) => entry.tags.includes(tag)).length + (entry.function && other.function === entry.function ? 1 : 0) }))
     .sort((a, b) => b.score - a.score).slice(0, 3).map(({ other }) => entryRow(index, other, { showCategory: false }));
 
   const foot = el('div', { class: 'article-foot' },

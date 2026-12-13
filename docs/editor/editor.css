@@ -298,3 +298,77 @@ dialog.template-form { width:min(640px,94vw); padding:clamp(16px,4vw,30px) }
 .template-form .tpl-actions { flex-wrap:wrap }
 .template-output { white-space:pre-wrap; overflow-wrap:anywhere; padding:16px; border-radius:14px; background:var(--glass-fill); max-height:36dvh; overflow:auto }
 .writing details > label.chips { margin:12px 0; font-size:14px }
+
+/* Optional metadata and native customizable pickers. */
+.option-bar,.option-bar label { display:flex; align-items:center; gap:10px }
+.option-bar { justify-content:space-between }
+.option-bar label { cursor:pointer; color:var(--ink-2); font-size:14px }
+.option-bar input[role=switch] {
+  appearance:none; width:34px; height:20px; padding:3px; margin:0; border-radius:99px;
+  cursor:pointer; background:color-mix(in srgb,var(--muted) 38%,transparent);
+}
+.option-bar input[role=switch]::before {
+  content:""; display:block; width:14px; height:14px; border-radius:50%; background:white;
+  box-shadow:0 1px 3px #0002; transition:transform .18s var(--ease)
+}
+.option-bar input[role=switch]:checked { background:var(--cool) }
+.option-bar input[role=switch]:checked::before { transform:translateX(14px) }
+.optional-setting,.optional-setting select { min-width:0; max-width:100% }
+body[data-page=editor] {
+  --picker-fill:color-mix(in srgb,var(--glass-solid) 80%,transparent);
+  --picker-shadow:0 12px 36px -12px rgb(17 34 48 / .26);
+}
+@supports (appearance:base-select) {
+  select.select,select.select::picker(select) { appearance:base-select }
+  select.select { align-items:center; gap:8px; text-overflow:ellipsis }
+  select.select::picker-icon { color:var(--muted); transition:transform .2s var(--ease) }
+  select.select:open::picker-icon { transform:rotate(180deg) }
+  select.select::picker(select) {
+    padding:6px; margin-block:5px; border-radius:18px; max-height:min(44dvh,340px);
+    color:var(--ink); background:var(--picker-fill); border:1px solid var(--glass-rim);
+    box-shadow:var(--glass-inset),var(--picker-shadow); backdrop-filter:blur(20px) saturate(1.3);
+    scrollbar-width:thin; overscroll-behavior:contain
+  }
+  select.select option {
+    padding:9px 12px; min-height:38px; border-radius:12px; color:var(--ink-2);
+    background:transparent; font-size:14px; overflow-wrap:anywhere; white-space:normal; cursor:pointer
+  }
+  select.select option:checked { color:var(--accent); background:var(--accent-soft); font-weight:600 }
+  select.select option:is(:hover,:focus-visible) { color:var(--ink); background:var(--glass-light); outline-offset:-2px }
+}
+/* Vditor loads its own theme after the page styles. Keep its editing surfaces transparent. */
+#vditor-mount.vditor {
+  --panel-background-color:var(--glass-solid);
+  --toolbar-background-color:transparent;
+  --textarea-background-color:transparent;
+  --textarea-text-color:var(--ink);
+  --border-color:var(--line);
+  border-color:var(--glass-rim); border-radius:20px;
+  background:var(--glass-fill); box-shadow:var(--glass-inset),var(--glass-shadow)
+}
+#vditor-mount.vditor--fullscreen { background:var(--bg); border-radius:0 }
+#vditor-mount :is(.vditor-content,.vditor-wysiwyg,.vditor-ir,.vditor-sv,.vditor-preview,.vditor-reset) {
+  background:transparent; color:var(--ink); caret-color:var(--ink)
+}
+#vditor-mount .vditor-toolbar {
+  border-radius:inherit; border-bottom-left-radius:0; border-bottom-right-radius:0;
+  border-color:var(--glass-rim); background:var(--glass-fill)
+}
+#vditor-mount :is(.vditor-panel,.vditor-hint,.vditor-wysiwyg__popover) {
+  background:var(--picker-fill); backdrop-filter:blur(18px) saturate(1.3);
+  color:var(--ink); border:1px solid var(--glass-rim); border-radius:14px; box-shadow:var(--picker-shadow)
+}
+.manuscript textarea.input { height:auto; padding:10px 14px; line-height:1.65 }
+@media(prefers-reduced-transparency:reduce),(forced-colors:active) {
+  body[data-page=editor] { --picker-fill:var(--glass-solid) }
+}
+@media(forced-colors:active) {
+  .option-bar input[role=switch] { appearance:auto }
+  .option-bar input[role=switch]::before { display:none }
+}
+
+.outline-options { display:grid; gap:12px; overflow-wrap:anywhere }
+.outline-options small { color:var(--muted) }
+.option-bar .chip { flex-shrink:0 }
+.writing :is(.ed-tags,.ed-tag-wrap) { background:var(--glass-fill); border-color:var(--glass-rim) }
+#vditor-mount .vditor-reset :is(h1,h2) { border-color:var(--line) }

@@ -313,7 +313,7 @@ function buildFilters() {
     parts.push(tags);
     syncers.push(tags.sync);
   }
-  const evidence = chipGroup('验证程度', index.taxonomy.evidence.map((item) => ({ value: item.id, label: item.name })),
+  const evidence = chipGroup('验证方法', index.taxonomy.evidence.map((item) => ({ value: item.id, label: item.name })),
     (value) => state.evidence === value, (value) => { state.evidence = state.evidence === value ? '' : value; });
   parts.push(evidence);
   syncers.push(evidence.sync);

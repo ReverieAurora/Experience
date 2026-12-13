@@ -1,3 +1,4 @@
+import { includeInlineOption, inlineOptionName, validArticleOption } from '../assets/js/article-options.js';
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
 import { blockEditor, composeTemplate } from './template-blocks.js';
@@ -863,7 +864,7 @@ function createFromTemplate(tpl, cat, draft) {
     if (!cat) return newExperience(null, draft);
     const catId = cat.id;
     filePath = `docs/content/experience/${catId}/${id}.json`;
-    entry = { title: '', summary: '', category: catId, experienceType: 'selection', function: cat?.functions?.[0]?.id ?? '', tags: [], evidence: 'none', body: '', links: [], author: '', date: dateLocal() };
+    entry = { title: '', summary: '', category: catId, experienceType: 'selection', function: '', tags: [], evidence: '', body: '', links: [], author: '', date: dateLocal() };
   } else if (tpl === 'projects') {
     filePath = `docs/content/projects/${id}.json`;
     entry = { title: '', summary: '', season: '', area: '', status: '\u7ef4\u62a4\u4e2d', reuse: '', tags: [], docs: '', repository: '', body: '', date: dateLocal() };
@@ -940,6 +941,8 @@ function viewEdit() {
       statusEl.textContent = '\u4fdd\u5b58\u4e2d\u2026'; statusEl.className = 'ed-status';
       if (!e.title?.trim()) throw new Error('请填写标题。');
       if (type === 'experience' && (!catById(e.category) || !typeName(e.experienceType))) throw new Error('请选择完整分类。');
+      if (form.querySelector('.optional-setting select:required:invalid'))
+        throw new Error('请为已开启的栏目选择或新增条目，也可以关闭栏目。');
       if (type === 'resource' && !validHttps(e.url)) throw new Error('请填写有效的 HTTPS 资料链接。');
       e.body = _vditor ? _vditor.getValue() : fallback.value;
       const content = JSON.stringify(e, null, 2);
@@ -1042,7 +1045,7 @@ function viewEdit() {
     // Category + function row
     e.category ||= cat?.id;
     e.experienceType ||= state.taxonomy.experienceTypes[0]?.id;
-    const evidenceOptions = (state.taxonomy?.evidence || []).map((ev) => [ev.id, ev.name]);
+    if (e.evidence === undefined) e.evidence = 'none';
 
     const dateFields = [field('日期', input_({ type: 'date', style: 'max-width:180px' }, (e.date || '').slice(0, 10), (v) => { e.date = v ? new Date(v).toISOString() : ''; }))];
     formFields.push(
@@ -1050,7 +1053,7 @@ function viewEdit() {
       field('摘要', textarea_(2, e.summary, (v) => { e.summary = v; }), '一两句话概括核心结论'),
       classification(e, true),
       el('div', { class: 'ed-row' },
-        field('验证方式', select_(evidenceOptions, e.evidence, (v) => { e.evidence = v; })),
+        optionalSetting(e,'evidence','验证方法',state.taxonomy.evidence),
         field('作者', input_({ placeholder: 'GitHub 用户名或姓名', maxlength: '40', ...(editorIsAdmin ? {} : { disabled: '' }) }, e.author, (v) => { e.author = v; }))),
       el('div', { class: 'ed-row' }, ...dateFields),
       field('标签', tagsEditorRich(e.tags, (v) => { e.tags = v; state.dirty = true; })),
@@ -1103,12 +1106,16 @@ function viewEdit() {
   const reportError = (failed = true) => {
     note.textContent = failed ? '可视化编辑器加载失败，可以继续用 Markdown 文本框编辑。' : '';
   };
-  const importBody = markdownImportControl(({ body }) => {
-    const current = _vditor ? _vditor.getValue() : fallback.value;
-    if (current.trim() && !confirm('导入会替换当前正文，确认继续？')) return false;
+  function replaceBody(body) {
     if (_vditor) _vditor.setValue(body);
     fallback.value = e.body = body;
     state.dirty = true;
+    scheduleDraft();
+  }
+  const importBody = markdownImportControl(({ body }) => {
+    const current = _vditor ? _vditor.getValue() : fallback.value;
+    if (current.trim() && !confirm('导入会替换当前正文，确认继续？')) return false;
+    replaceBody(body);
     return true;
   });
   formFields.push(field('正文（Markdown）', el('div', {}, importBody, fallback, mount, note),
@@ -1125,6 +1132,9 @@ function viewEdit() {
   header.classList.add('writing-head');
   const form = el('div', { class: 'ed-form writing' },el('div',{class:'manuscript'},...formFields.splice(0,2),bodyField),
     el('details',{open:innerWidth>760},el('summary',{},'文章设置'),pinControl,
+      type === 'experience' ? el('button',{type:'button',class:'btn btn-sm btn-quiet',onclick:()=>{
+        editOutline(_vditor?.getValue() ?? fallback.value, outlines[e.experienceType] || [], replaceBody);
+      }},'管理正文提纲') : null,
       el('button',{type:'button',class:'btn btn-sm btn-quiet',onclick:()=>{
         editTemplate(type,{...e,id:null,name:'',body:_vditor?.getValue() ?? fallback.value},()=>{ statusEl.textContent = '模板已保存到本机'; });
       }},'另存为模板'),...formFields));
@@ -1273,7 +1283,7 @@ function categoryCard(cat, onDelete, onDirty, directionOptions) {
 }
 
 function viewSiteSettings() {
-  const taxo = structuredClone(state.taxonomy);
+  const taxo = structuredClone(state.settingsTaxonomy);
   let fileSha = state.taxonomySha;
   const statusEl = el('span', { class: 'ed-status' });
   const onDirty = () => { state.dirty = true; };
@@ -1313,8 +1323,8 @@ function viewSiteSettings() {
     refreshCats(); onDirty();
   });
 
-  const evidenceList = idNameListEditor(taxo.evidence ??= [], onDirty, '验证方式名');
-  const addEvidBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加验证方式');
+  const evidenceList = idNameListEditor(taxo.evidence ??= [], onDirty, '验证方法名');
+  const addEvidBtn = el('button', { class: 'tx-add-sm', type: 'button' }, '+ 添加验证方法');
   addEvidBtn.addEventListener('click', () => { taxo.evidence.push({ id: '', name: '' }); evidenceList._refresh(); onDirty(); });
 
   const statusList = simpleStringList(taxo.projectStatus ??= [], onDirty);
@@ -1334,7 +1344,7 @@ function viewSiteSettings() {
       for (const type of taxo.experienceTypes) { if (!type.id) type.id = toSlug(type.name); }
       for (const cat of taxo.categories) { if (!cat.direction) cat.direction = taxo.directions?.find((item) => item.name === cat.group)?.id || cat.group; }
       for (const dir of taxo.directions) dir.id ||= toSlug(dir.name);
-      for (const list of [taxo.directions, taxo.experienceTypes, taxo.categories, ...taxo.categories.map(c => c.functions)]) {
+      for (const list of [taxo.directions, taxo.experienceTypes, taxo.categories, taxo.evidence, ...taxo.categories.map(c => c.functions)]) {
         if (list.some(i => !i.name.trim() || !/^[\w-]+$/.test(i.id)) || new Set(list.map(i => i.id)).size !== list.length)
           throw new Error('请检查空名称、无效或重复的编号。');
       }
@@ -1348,12 +1358,17 @@ function viewSiteSettings() {
         if (row.extraDirectionIds?.some(id => !taxo.directions.some(d => d.id === id)))
           throw new Error('以下文章仍在使用被移除的交叉方向：' + row.title);
         if (!cat || !taxo.experienceTypes.some(t => t.id === row.experienceType) ||
-          (row.function && !cat.functions.some(f => f.id === row.function))) throw new Error('以下文章仍在使用被移除的分类、类型或功能：' + row.title);
+          !validArticleOption(row.function,cat.functions) || !validArticleOption(row.evidence,taxo.evidence)) throw new Error('以下文章仍在使用被移除的分类、类型、功能或验证方法：' + row.title);
       }
       const text = JSON.stringify(taxo, null, 2);
       const result = await ghWriteFile('docs/content/taxonomy.json', text, fileSha, 'taxonomy: update categories');
       fileSha = state.taxonomySha = result.content.sha;
-      state.taxonomy = JSON.parse(text);
+      state.settingsTaxonomy = JSON.parse(text);
+      state.taxonomy = structuredClone(state.settingsTaxonomy);
+      for (const row of state.index.experience) {
+        includeInlineOption(catById(row.category).functions,row.function);
+        includeInlineOption(state.taxonomy.evidence,row.evidence);
+      }
       state.dirty = false;
       statusEl.textContent = '已保存'; statusEl.className = 'ed-status ok';
       setTimeout(() => { if (statusEl.textContent === '已保存') statusEl.textContent = ''; }, 3000);
@@ -1377,7 +1392,7 @@ function viewSiteSettings() {
       experienceTypes, addExperienceTypeBtn,
       el('h3', { class: 'tx-section' }, '具体分类'),
       catList, addCatBtn,
-      el('h3', { class: 'tx-section' }, '验证方式'),
+      el('h3', { class: 'tx-section' }, '验证方法'),
       evidenceList, addEvidBtn,
       el('h3', { class: 'tx-section' }, '项目状态'),
       statusList, addStatusBtn));
@@ -1417,7 +1432,7 @@ function workspaceNav() {
     try {
       await ensureToken();
       const { text, sha } = await ghReadFile('docs/content/taxonomy.json');
-      if (settings.isConnected) navigate({ view: 'settings', taxonomy: JSON.parse(text), taxonomySha: sha });
+      if (settings.isConnected) navigate({ view: 'settings', settingsTaxonomy: JSON.parse(text), taxonomySha: sha });
     } catch (error) {
       if (settings.isConnected) alert(`读取分类失败：${error.message}`);
     } finally {
@@ -1552,6 +1567,67 @@ const outlines = {
   practice: ['操作目标','准备工作','操作步骤','关键参数','验证方法','注意事项','参考资料'],
 };
 
+// Only empty, top-level Markdown sections can be removed from the outline.
+function editOutline(body, defaults, apply) {
+  const lines = body.split('\n');
+  let fence = '';
+  const sections = [];
+  lines.forEach((line,index)=>{
+    if (fence) {
+      if (line.trim().startsWith(fence) && [...line.trim()].every(c=>c === fence[0])) fence = '';
+      return;
+    }
+    const marker = line.match(/^ {0,3}(\x60{3,}|~{3,})/);
+    if (marker) { fence = marker[1]; return; }
+    const heading = line.match(/^##\s+(.+)/);
+    if (heading) sections.push({name:heading[1].trim(),index});
+  });
+  const dialog = el('dialog',{class:'experience-dialog','aria-label':'管理正文提纲'});
+  const list = el('div',{class:'outline-options'});
+  const rows = [];
+  function add(name, index, locked = false) {
+    const check = el('input',{type:'checkbox'});
+    check.checked = true;
+    check.disabled = locked;
+    rows.push({check,name,index});
+    list.append(el('label',{class:'chips'},check,name,locked ? el('small',{},'已有内容') : null));
+    return check;
+  }
+  sections.forEach(({name,index},i)=>{
+    const end = sections[i+1]?.index ?? lines.length;
+    add(name,index,lines.slice(index+1,end).some(line=>line.trim()));
+  });
+  for (const name of defaults) {
+    if (!rows.some(row=>row.name === name)) add(name).checked = false;
+  }
+  const input = el('input',{class:'input',placeholder:'自定义二级标题','aria-label':'自定义二级标题',maxlength:80});
+  function append() {
+    const name = input.value.trim();
+    if (!name) return;
+    const existing = rows.find(row=>row.name === name);
+    if (existing) existing.check.checked = true;
+    else add(name);
+    input.value = '';
+  }
+  input.onkeydown = event=>{
+    if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); append(); }
+  };
+  dialog.append(el('h2',{},'管理正文提纲'),el('p',{class:'ed-help'},'取消勾选可移除空标题。已有内容的章节保留，新增标题追加到正文末尾。'),
+    list,el('div',{class:'option-bar'},input,el('button',{class:'chip',onclick:append},'添加')),
+    el('div',{class:'tpl-actions'},el('button',{class:'btn btn-quiet',onclick:()=>dialog.close()},'取消'),
+      el('button',{class:'btn',onclick:()=>{
+        append();
+        const removed = new Set(rows.filter(r=>r.index !== undefined && !r.check.checked).map(r=>r.index));
+        const added = rows.filter(r=>r.index === undefined && r.check.checked).map(r=>'## '+r.name);
+        const kept = lines.filter((line,i)=>!removed.has(i)).join('\n');
+        if (removed.size || added.length) apply([kept,...added].filter(Boolean).join('\n\n'));
+        dialog.close();
+      }},'应用提纲')));
+  dialog.onclose = ()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function experienceLibrary(items) {
   const tree = el('nav', { class:'cat-nav', 'aria-label':'经验归档' });
   const rows = el('div', { class:'ed-list' });
@@ -1602,6 +1678,62 @@ function directionNames(entry) {
   return [cat?.group, ...extras.map(id => state.taxonomy.directions.find(d => d.id === id)?.name)].filter(Boolean);
 }
 
+// Keep unpublished additions within this writing session. Published choices come from the index.
+const sessionOptions = new Map();
+function optionalSetting(entry, key, label, presets) {
+  const scope = key === 'function' ? entry.category : '';
+  if (!sessionOptions.has(scope)) sessionOptions.set(scope,[]);
+  const additions = sessionOptions.get(scope);
+  includeInlineOption(additions,entry[key]);
+  const options = [...presets];
+  for (const item of additions) includeInlineOption(options,item.id);
+  const toggle = el('input',{type:'checkbox',role:'switch','aria-label':'显示'+label});
+  toggle.checked = !!entry[key];
+  const select = select_([['','请选择'],...options.map(o=>[o.id,o.name])],entry[key],value=>{ entry[key] = value; });
+  select.setAttribute('aria-label',label);
+  const add = el('button',{type:'button',class:'chip','aria-label':'新增'+label,onclick:()=>{
+    const dialog = el('dialog',{class:'experience-dialog','aria-label':'新增'+label});
+    const name = el('input',{class:'input',maxlength:40,placeholder:'输入条目名称',required:true});
+    const error = el('p',{role:'alert'});
+    const form = el('form',{class:'ed-form'},el('h2',{},'新增'+label),
+      field('条目名称',name,'选中的条目随文章发布，之后可在同一栏目中复用。'),error,
+      el('div',{class:'tpl-actions'},el('button',{class:'btn btn-quiet',type:'button',onclick:()=>dialog.close()},'取消'),
+        el('button',{class:'btn',type:'submit'},'添加并选用')));
+    form.onsubmit = event=>{
+      event.preventDefault();
+      const text = name.value.trim();
+      const id = 'custom:'+text;
+      if (!inlineOptionName(id)) { error.textContent = '请输入有效的名称，最多 40 个字符。'; return; }
+      const existing = options.find(o=>o.name.toLowerCase() === text.toLowerCase());
+      if (!existing) {
+        includeInlineOption(options,id);
+        includeInlineOption(additions,id);
+        select.append(el('option',{value:id},text));
+      }
+      toggle.checked = true;
+      select.value = existing?.id || id;
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+      sync();
+      dialog.close();
+    };
+    dialog.append(form);
+    dialog.onclose = ()=>dialog.remove();
+    document.body.append(dialog);
+    dialog.showModal();
+  }},'+ 新增');
+  function sync() {
+    select.hidden = !toggle.checked;
+    select.required = toggle.checked;
+    entry[key] = toggle.checked ? select.value : '';
+    state.dirty = true;
+  }
+  toggle.onchange = sync;
+  select.hidden = !toggle.checked;
+  select.required = toggle.checked;
+  return el('div',{class:'optional-setting ed-field'},
+    el('div',{class:'option-bar'},el('label',{},toggle,label),add),select);
+}
+
 function classification(entry, editing) {
   const box = el('div',{class:'class-fields'});
   const types = state.taxonomy.experienceTypes;
@@ -1617,7 +1749,7 @@ function classification(entry, editing) {
   }
   function category(id) {
     entry.category = id;
-    entry.function = catById(id)?.functions?.[0]?.id || '';
+    entry.function = '';
     if (editing && id && state.isNew) state.filePath = 'docs/content/experience/' + id + '/' + state.filePath.split('/').pop();
     draw();
   }
@@ -1655,7 +1787,7 @@ function classification(entry, editing) {
       box.append(field('交叉方向（可多选）', el('div',{class:'chips',role:'group','aria-label':'交叉方向'},buttons),
         '文章也会出现在所选方向下，具体分类和功能由主方向决定。'));
     }
-    if (editing && cat) box.append(field(cat.functionLabel || '功能',choose(cat.functions,entry.function,v => { entry.function = v; })));
+    if (editing && cat) box.append(optionalSetting(entry,'function',cat.functionLabel || '功能',cat.functions));
   }
   draw();
   return box;

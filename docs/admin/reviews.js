@@ -1,3 +1,4 @@
+import { inlineOptionName } from '../assets/js/article-options.js';
 import { $, el, loadIndex } from '../assets/js/core.js';
 
 const TOKEN_KEY = 'rfn.gh_token';
@@ -102,7 +103,9 @@ export function initReviews({ localPreview = false }) {
             return [taxonomy.experienceTypes.find(t => t.id === article.experienceType)?.name || article.experienceType,
               primary?.group, primary?.name, extras.length ? '交叉方向 · ' + extras.join('、') : ''].filter(Boolean).join(' / ');
           };
-          fields.function = cat?.functions.find(f => f.id === fields.function)?.name || fields.function;
+          const optionName = (list,id) => list?.find(item=>item.id === id)?.name || inlineOptionName(id) || id || '不显示';
+          fields.function = optionName(cat?.functions,fields.function);
+          fields.evidence = optionName(taxonomy.evidence,fields.evidence);
           fields.classification = describe(fields);
           if (old && describe(old) !== fields.classification) fields.classification = describe(old) + ' → ' + fields.classification;
         }
@@ -110,7 +113,7 @@ export function initReviews({ localPreview = false }) {
           fields.templateType = {experience:'经验分享',resource:'资料推荐',projects:'项目记录'}[fields.templateType];
           fields.blocks = (fields.blocks || []).map(b=>[b.kind,b.label,b.content].filter(Boolean).join(' · ')).join('\n\n');
         }
-        const labels = { templateType:'模板类型', blocks:'正文区块', summary:'摘要', classification:'文章归属', function: '功能', tags: '标签', evidence: '验证程度', links: '相关链接',
+        const labels = { templateType:'模板类型', blocks:'正文区块', summary:'摘要', classification:'文章归属', function: '功能', tags: '标签', evidence: '验证方法', links: '相关链接',
           season: '赛季', area: '领域', status: '状态', reuse: '复用说明', docs: '项目文档', repository: '仓库',
           kind: '类型', publisher: '来源', url: '资料链接', author: '作者', date: '日期' };
         const rows = Object.entries(labels).filter(([key]) => fields[key] != null && fields[key] !== '');

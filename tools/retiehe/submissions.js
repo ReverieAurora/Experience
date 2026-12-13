@@ -80,8 +80,8 @@ async function createSubmission({ user, path, entry, baseSha, baseEntry, index }
     if ((!baseEntry && category?.id !== folder) || !types.some(t => t.id === entry.experienceType)) {
       throw submissionError('经验类型或分类已更新，请重新选择。', 409);
     }
-    if (!category || (entry.function && !category.functions?.some(item => item.id === entry.function))) {
-      throw submissionError('分类或功能已更新，请刷新编辑器后重试。', 409);
+    if (!category || !validArticleOption(entry.function, category.functions) || !validArticleOption(entry.evidence, index.taxonomy.evidence)) {
+      throw submissionError('分类、功能或验证方法已更新，请刷新编辑器后重试。', 409);
     }
     if (!validExtraDirections(entry, index.taxonomy)) throw submissionError('交叉方向已更新，请重新选择。', 409);
     entry.category = category.id;

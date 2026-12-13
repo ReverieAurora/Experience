@@ -27,7 +27,8 @@ async function approveSubmission(item, admin, token) {
   if (path.startsWith('content/experience/')) {
     const entry = JSON.parse(item.content);
     const category = TAXONOMY.categories.find(c => c.id === (entry.category || path.split('/')[2]));
-    if (!category || !validExtraDirections(entry, TAXONOMY) || (entry.function && !category.functions.some(f => f.id === entry.function)) ||
+    if (!category || !validExtraDirections(entry, TAXONOMY) || !validArticleOption(entry.function, category.functions) ||
+        !validArticleOption(entry.evidence, TAXONOMY.evidence) ||
         (entry.experienceType && !TAXONOMY.experienceTypes.some(t => t.id === entry.experienceType))) {
       throw submissionError('稿件分类已变更，请驳回并重新选择。', 409);
     }

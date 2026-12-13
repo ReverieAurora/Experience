@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, relative, sep } from 'node:path';
+import { validArticleOption } from '../docs/assets/js/article-options.js';
 import { buildIndex, docsRoot, listJson } from './build.mjs';
 import { build as esbuild } from 'esbuild';
 
@@ -191,6 +192,8 @@ createServer(async (request, response) => {
         const taxonomy = JSON.parse((edits.get('content/taxonomy.json') ?? await readFile(join(docsRoot,'content/taxonomy.json'))).toString());
         const folder = key.split('/')[2];
         const cat = taxonomy.categories.find(c => c.id === (body.entry?.category || folder));
+        if (!validArticleOption(body.entry?.function, cat?.functions) || !validArticleOption(body.entry?.evidence, taxonomy.evidence))
+          return sendJson(response,{error:'请检查功能或验证方法。'},409);
         const extras = body.entry?.extraDirectionIds;
         if (extras !== undefined && (!Array.isArray(extras) || extras.some(id => !taxonomy.directions.some(d => d.id === id))))
           return sendJson(response,{error:'交叉方向已更新，请重新选择。'},409);
