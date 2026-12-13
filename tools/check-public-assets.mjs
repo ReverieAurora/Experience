@@ -120,6 +120,20 @@ async function checkBrowser() {
         }
         const timing = await command('Runtime.evaluate',{expression:'JSON.stringify({readyMs:Math.round(performance.now()),requests:performance.getEntriesByType("resource").length,indexRequests:performance.getEntriesByType("resource").filter(r=>r.name.includes("/data/index.node.js")).length})'});
         console.log(path,timing.result.value);
+        if (['/experience.html','/projects.html','/resources.html'].includes(path)) {
+          const fullWidth = await command('Runtime.evaluate',{expression:'(' + function checkRows() {
+            const list = document.querySelector('.browse [data-layout=list]');
+            if (!list) return false;
+            const bounds = list.getBoundingClientRect();
+            return [...list.querySelectorAll(':scope > .entry, :scope > .card')].every(row => {
+              const rect = row.getBoundingClientRect();
+              const layer = getComputedStyle(row,'::before');
+              return Math.abs(bounds.left - rect.left) < 1 && Math.abs(bounds.right - rect.right) < 1 &&
+                layer.content !== 'none' && layer.left === '0px' && layer.right === '0px';
+            });
+          }.toString() + ')()'});
+          assert.equal(fullWidth.result?.value,true,path+' list hover layer must span the whole row');
+        }
         if (path === '/' || path === '/experience.html') {
           const links = await command('Runtime.evaluate',{expression:"[...document.querySelectorAll('a[href*=editor]')].every(a=>!new URL(a.href).searchParams.has('new'))"});
           assert.equal(links.result.value,true,'Workspace link requests a new article');
