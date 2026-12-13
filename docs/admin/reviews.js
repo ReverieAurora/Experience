@@ -96,13 +96,15 @@ export function initReviews({ localPreview = false }) {
           const {taxonomy,experience} = await loadIndex();
           const cat = taxonomy.categories.find(c => c.id === fields.category);
           const old = experience.find(i => i.path === submission.path);
-          const describe = (type,category) => [taxonomy.experienceTypes.find(t => t.id === type)?.name || type,
-            category?.group,category?.name].filter(Boolean).join(' / ');
+          const describe = article => {
+            const primary = taxonomy.categories.find(c => c.id === article.category);
+            const extras = (article.extraDirectionIds || []).map(id => taxonomy.directions.find(d => d.id === id)?.name || id);
+            return [taxonomy.experienceTypes.find(t => t.id === article.experienceType)?.name || article.experienceType,
+              primary?.group, primary?.name, extras.length ? '交叉方向 · ' + extras.join('、') : ''].filter(Boolean).join(' / ');
+          };
           fields.function = cat?.functions.find(f => f.id === fields.function)?.name || fields.function;
-          fields.classification = describe(fields.experienceType,cat);
-          if (old && (old.category !== fields.category || old.experienceType !== fields.experienceType))
-            fields.function = cat?.functions.find(f => f.id === fields.function)?.name || fields.function;
-          fields.classification = describe(old.experienceType,taxonomy.categories.find(c => c.id === old.category)) + ' → ' + fields.classification;
+          fields.classification = describe(fields);
+          if (old && describe(old) !== fields.classification) fields.classification = describe(old) + ' → ' + fields.classification;
         }
         const labels = { classification:'文章归属', function: '功能', tags: '标签', evidence: '验证程度', links: '相关链接',
           season: '赛季', area: '领域', status: '状态', reuse: '复用说明', docs: '项目文档', repository: '仓库',

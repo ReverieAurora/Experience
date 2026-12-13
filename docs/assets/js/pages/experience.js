@@ -26,7 +26,7 @@ function parse(search) {
   let group = cat?.group || params.get('group') || null;
   const direction = params.get('direction');
   if (!group && direction) group = index.taxonomy.directions.find(d => d.id === direction)?.name || findCategory(index,direction)?.group || null;
-  if (group && !index.taxonomy.categories.some((item) => item.group === group)) group = null;
+  if (group && !index.taxonomy.directions.some((item) => item.name === group)) group = null;
   const tags = [...new Set(params.getAll('tag').map((tag) => tag.trim().slice(0, 64)).filter(Boolean))];
   const map = rangeTagMap(index);
   const ranges = {};
@@ -84,7 +84,7 @@ function commit(push = false) {
 const scoped = () => index.experience.filter((entry) => {
   if (state.experienceType && entry.experienceType !== state.experienceType) return false;
   return state.category ? entry.category === state.category
-    : !state.group || findCategory(index, entry.category)?.group === state.group;
+    : !state.group || (entry.directions || [entry.direction]).includes(state.group);
 });
 
 function rangeProblem() {
@@ -104,7 +104,7 @@ function matches(entry, words) {
     if (!searchFields.has(entry)) {
       searchFields.set(entry,{
         tags:new Set(entry.tags.map(lower)),
-        text:lower([entry.title,entry.summary,entry.author,entry.text,...entry.tags].join(' ')),
+        text:lower([entry.title,entry.summary,entry.author,entry.text,...(entry.directions || [entry.direction]),...entry.tags].join(' ')),
       });
     }
     const fields = searchFields.get(entry);
@@ -194,7 +194,7 @@ function experienceTypeNav() {
         });
         return link;
       });
-      const count = entries.filter((entry) => findCategory(index, entry.category)?.group === direction.name).length;
+      const count = entries.filter((entry) => (entry.directions || [entry.direction]).includes(direction.name)).length;
       return parentCategory(`direction-${type.id}-${direction.id}`, direction.name, count,
         state.experienceType === type.id && !state.category && state.group === direction.name,
         () => navigate({ experienceType: type.id, category: null, group: direction.name }), categoryLinks);
@@ -205,6 +205,7 @@ function experienceTypeNav() {
   });
   return el('div', { class: 'filter-group' },
     el('h2', {}, '经验类型与方向'),
+    el('small', {}, '方向可交叉，展开查看主分类'),
     el('nav', { class: 'cat-nav', 'aria-label': '经验类型与方向' }, allLink, ...typeNodes));
 }
 

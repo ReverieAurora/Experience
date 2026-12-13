@@ -51,7 +51,7 @@ try {
   $('#tiles').before(el('nav',{class:'type-links','aria-label':'按经验类型浏览'},types));
   const tiles = index.taxonomy.directions.map((d,i) => {
     const categories = index.taxonomy.categories.filter(c => c.direction === d.id);
-    const count = index.experience.filter(x => x.directionId === d.id).length;
+    const count = index.experience.filter(x => (x.directionIds || [x.directionId]).includes(d.id)).length;
     return el('a',{class:'tile spot',href:'./experience.html?group='+encodeURIComponent(d.name)},
       el('span',{class:'no'},pad(i+1)),el('h3',{},d.name),
       el('p',{},categories.flatMap(c => c.name === d.name ? c.functions.map(fn => fn.name) : [c.name]).slice(0,4).join(' · ')),

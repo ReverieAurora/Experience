@@ -523,10 +523,10 @@ test('batch totals survive retries, preserve old throws and reject invalid sizes
 test('new experience submissions require a valid type and matching category', async () => {
   const source = await readFile(join(out,'editor/submissions.node.js'),'utf8');
   const token = await (await signingFns()).signToken({gh:'teamtwo',aud:'__Host-fn_session',e:Date.now()+60000},secret);
-  for (const [experienceType,category,status] of [['missing','motor',409],['pitfall','hardware',409],['practice','motor',201]]) {
+  for (const [experienceType,category,status,extraDirectionIds] of [['missing','motor',409],['pitfall','hardware',409],['practice','motor',409,['unknown']],['practice','motor',409,'control'],['practice','motor',201,['control']]]) {
     const res = createResponse();
     await runRoute(source,{method:'POST',query:{},cookies:{'__Host-fn_session':token},headers:{origin:env.PUBLIC_URL},
-      body:{path:'content/experience/motor/test-practice.json',entry:{title:'实操',experienceType,category,body:'测试'}}},res);
+      body:{path:'content/experience/motor/test-practice.json',entry:{title:'实操',experienceType,category,extraDirectionIds,body:'测试'}}},res);
     assert.equal(res.statusCode,status,res.body);
   }
 });

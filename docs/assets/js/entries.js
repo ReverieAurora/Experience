@@ -17,7 +17,7 @@ export function entryRow(index, entry, { words = [], back = '', showCategory = t
     .map((tag) => el('span', { class: 'tag' }, highlight(tag, words)));
   return el('a', { class: `entry${entry.pinned ? ' is-pinned' : ''}`, href: recordUrl(entry.id, back), dataset: { id: entry.id } },
     el('span', { class: 'no', 'aria-hidden': 'true' }, entry.pinned ? '📌' : `No.${pad(entry.no)}`),
-    el('span',{class:'cat'},[type,showCategory && cat?.group,showCategory && cat?.name].filter(Boolean).join(' · ')),
+    el('span',{class:'cat'},[type,(showCategory || entry.directions?.length > 1) && (entry.directions || [cat?.group]).join('、'),showCategory && cat?.name].filter(Boolean).join(' · ')),
     el('div', {},
       el('h3', {}, entry.pinned ? el('span', { class: 'pin-badge', 'aria-label': '置顶' }, '置顶') : null, highlight(entry.title, words)),
       entry.summary ? el('p', { class: 'summary' }, highlight(entry.summary, words)) : null,

@@ -189,6 +189,9 @@ createServer(async (request, response) => {
         const taxonomy = JSON.parse((edits.get('content/taxonomy.json') ?? await readFile(join(docsRoot,'content/taxonomy.json'))).toString());
         const folder = key.split('/')[2];
         const cat = taxonomy.categories.find(c => c.id === (body.entry?.category || folder));
+        const extras = body.entry?.extraDirectionIds;
+        if (extras !== undefined && (!Array.isArray(extras) || extras.some(id => !taxonomy.directions.some(d => d.id === id))))
+          return sendJson(response,{error:'交叉方向已更新，请重新选择。'},409);
         if (!cat || (!base && cat.id !== folder) || (body.entry?.experienceType && !taxonomy.experienceTypes.some(t => t.id === body.entry.experienceType)))
           return sendJson(response,{error:'经验类型或分类已更新，请重新选择。'},409);
       }

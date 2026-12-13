@@ -46,7 +46,7 @@ try {
   assert.equal(ownRejected.submission.status, 'rejected');
   assert.equal(ownRejected.submission.reviewNote, '请补充资料来源。');
   const path = 'content/experience/motor/flow-pitfall.json';
-  const draft = { title:'投掷流程', category:'motor', experienceType:'pitfall', tags:[], body:'## 排查过程' };
+  const draft = { title:'投掷流程', category:'motor', extraDirectionIds:['control','hardware','control'], experienceType:'pitfall', tags:[], body:'## 排查过程' };
   const [,pit] = await request('/editor/submissions.node.js',{path,entry:draft,baseSha:''});
   async function publish(id) {
     await request('/auth/login.node.js',{username:'local-test',password:'preview-only'});
@@ -56,6 +56,8 @@ try {
   const first = await publish(pit.id);
   assert.equal(first.experienceType,'pitfall');
   assert.equal(first.directionId,'mechanical');
+  assert.deepEqual(first.directions,['机械','控制','硬件']);
+  assert.deepEqual(first.extraDirectionIds,['control','hardware']);
   await request('/auth/login.node.js',{username:'preview-member',password:'preview-only'});
   const current = await (await fetch(origin+'/editor/read.node.js?path='+encodeURIComponent(path))).json();
   const [movedStatus,moved] = await request('/editor/submissions.node.js',{path,baseSha:current.sha,entry:{...draft,category:'control',experienceType:'practice'}});
@@ -63,6 +65,7 @@ try {
   const revised = await publish(moved.id);
   assert.equal(revised.id,first.id);
   assert.equal(revised.directionId,'control');
+  assert.deepEqual(revised.directionIds,['control','hardware']);
   assert.equal(revised.experienceType,'practice');
   console.log('Local preview end-to-end passed: queue, unpublished draft, approval publication, idempotent retry, rejection reason.');
 } finally { child.kill(); }

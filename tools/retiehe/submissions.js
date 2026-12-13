@@ -74,6 +74,7 @@ async function createSubmission({ user, path, entry, baseSha, baseEntry, index }
     if (!category || (entry.function && !category.functions?.some(item => item.id === entry.function))) {
       throw submissionError('分类或功能已更新，请刷新编辑器后重试。', 409);
     }
+    if (!validExtraDirections(entry, index.taxonomy)) throw submissionError('交叉方向已更新，请重新选择。', 409);
     entry.category = category.id;
   }
   for (const key of ['pinned', 'sample']) {
@@ -100,4 +101,8 @@ async function createSubmission({ user, path, entry, baseSha, baseEntry, index }
   }
   await saveSubmission(item);
   return reviewSummary(item);
+}
+
+function validExtraDirections({ extraDirectionIds = [] }, taxonomy) {
+  return Array.isArray(extraDirectionIds) && extraDirectionIds.every(id => taxonomy.directions.some(d => d.id === id));
 }

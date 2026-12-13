@@ -13,8 +13,8 @@ function buildItems(index) {
       const cat = category(index, entry.category);
       const type = index.taxonomy.experienceTypes.find(t => t.id === entry.experienceType)?.name;
       return {
-        title: entry.title, detail: entry.summary, kind: cat ? type + " · " + `${cat.group} · ${cat.name}` : '经验',
-        href: recordUrl(entry.id), hay: [type, entry.title, entry.summary, cat?.name, cat?.group, ...entry.tags, entry.author, entry.text].join(' ').toLowerCase(),
+        title: entry.title, detail: entry.summary, kind: cat ? type + " · " + `${(entry.directions || [cat.group]).join('、')} · ${cat.name}` : '经验',
+        href: recordUrl(entry.id), hay: [type, entry.title, entry.summary, cat?.name, ...(entry.directions || [cat?.group]), ...entry.tags, entry.author, entry.text].join(' ').toLowerCase(),
         weight: entry.title.toLowerCase(),
       };
     }),

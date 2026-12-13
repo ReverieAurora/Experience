@@ -136,7 +136,11 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
       const category = taxonomy.categories.find(c => c.id === (data.category || folder));
       if (!category) throw new Error(file + ' 分类不存在');
       const functions = new Set((category.functions || []).map(item => item.id));
-      if (!directions.has(category.direction || category.group) && ![...directions.values()].some((item) => item.name === category.group)) warn(file, `方向「${category.group}」未在 directions 中定义`);
+      const directionId = category.direction || [...directions.values()].find(d => d.name === category.group)?.id;
+      const { extraDirectionIds = [] } = data;
+      if (!directions.has(directionId) || !Array.isArray(extraDirectionIds) || extraDirectionIds.some(id => !directions.has(id)))
+        throw new Error(file + ' 文章方向无效');
+      const directionIds = [...new Set([directionId, ...extraDirectionIds])];
       if (data.function && !functions.has(data.function)) warn(file, `功能 "${data.function}" 不在「${category.name}」的分类配置中`);
       if (data.evidence && !evidenceIds.has(data.evidence)) warn(file, `验证程度 "${data.evidence}" 未定义`);
       const experienceType = text(data.experienceType) || defaultExperienceType;
@@ -147,8 +151,11 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
         id: entry.id,
         path: entry.path,
         category: category.id,
-        direction: category.group,
-        directionId: category.direction || category.group,
+        direction: directions.get(directionId).name,
+        directionId,
+        extraDirectionIds: directionIds.slice(1),
+        directionIds,
+        directions: directionIds.map(id => directions.get(id).name),
         experienceType: experienceTypes.has(text(data.experienceType)) ? text(data.experienceType) : defaultExperienceType,
         title: text(data.title),
         summary: text(data.summary) || body.slice(0, 90),

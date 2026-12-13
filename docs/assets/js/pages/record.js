@@ -98,7 +98,8 @@ function renderExperience(index, entry, data) {
       el('a', { href: `./experience.html?${typeQuery}&category=${encodeURIComponent(cat.id)}` }, cat.name)),
     el('h1', {}, entry.title),
     entry.summary ? el('p', { class: 'lead' }, entry.summary) : null,
-    el('div', { class: 'meta-row' }, meta));
+    el('div', { class: 'meta-row' }, meta, ...(entry.directions || []).slice(1).map(name =>
+      el('a', { class:'tag', href:'./experience.html?' + typeQuery + '&group=' + encodeURIComponent(name) }, '交叉方向 · ' + name))));
 
   const specs = rangeValues(index, entry)
     .map(({ tag, value }) => el('div', {}, el('dt', {}, tag.name), el('dd', {}, el('span', { class: 'num' }, metricText(value)), el('small', {}, tag.unit))));
@@ -109,7 +110,7 @@ function renderExperience(index, entry, data) {
 
   const links = (data.links || []).map((link) => ({ label: link.label || link.url, href: safeHttps(link.url) })).filter((link) => link.href);
   const related = index.experience
-    .filter((other) => other.id !== entry.id && other.directionId === entry.directionId)
+    .filter((other) => other.id !== entry.id && (other.directionIds || [other.directionId]).some(id => (entry.directionIds || [entry.directionId]).includes(id)))
     .map((other) => ({ other, score: (other.category === entry.category ? 3 : 0) + other.tags.filter((tag) => entry.tags.includes(tag)).length + (other.function === entry.function ? 1 : 0) }))
     .sort((a, b) => b.score - a.score).slice(0, 3).map(({ other }) => entryRow(index, other, { showCategory: false }));
 
@@ -134,7 +135,7 @@ function renderExperience(index, entry, data) {
 
   article.replaceChildren(head, el('div', { class: 'article-wrap' },
     el('div', {}, specs.length ? el('dl', { class: 'specs' }, specs) : null, prose, foot,
-      related.length ? el('section', { class: 'related' }, el('h2', {}, `更多${cat.group}经验`), el('div', { class: 'entry-list' }, related)) : null),
+      related.length ? el('section', { class: 'related' }, el('h2', {}, `更多相关经验`), el('div', { class: 'entry-list' }, related)) : null),
     aside));
   reveal([prose, foot, ...related]);
   if (article.querySelector('[data-score]')) {
