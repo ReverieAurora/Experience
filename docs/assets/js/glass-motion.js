@@ -1,3 +1,86 @@
+// SPDX-License-Identifier: AGPL-3.0
+// DOM adapter for the liquid-glass-webgl catalog. Keep links, focus and labels native.
+import {
+  buildBottomTabs, buildButtons, getPalette, makeThemeToggleButton,
+  springStepCritical, springStepUnderdamped, TOGGLE_VALUE_OMEGA_N,
+  TOGGLE_SCALE_X_OMEGA_N, TOGGLE_SCALE_X_DAMPING_RATIO,
+  TOGGLE_SCALE_Y_OMEGA_N, TOGGLE_SCALE_Y_DAMPING_RATIO
+} from './liquid-catalog.js';
+
+import { lenses } from './liquid-lenses.js';
+
+const noop = () => {};
+function rgba([r,g,b,a], alpha = a) {
+  return 'rgb(' + [r,g,b].map(c=>Math.round(255*c)).join(' ') + ' / ' + alpha + ')';
+}
+
+let indicator;
+export function applyGlassTheme(button, light) {
+  const palette = getPalette(light);
+  const width = document.documentElement.clientWidth;
+  const tabs = buildBottomTabs(width,160,noop,{selectedTab:0,selectedTab2:0},noop,null,palette);
+  const container = tabs.elements.find(e=>e.id === 'tabs4-container');
+  indicator = tabs.elements.find(e=>e.id === 'tabs4-indicator');
+  const buttons = buildButtons(width,400,noop,{},palette);
+  const surface = buttons.elements.find(e=>e.id === 'btn-surface');
+  const clear = buttons.elements.find(e=>e.id === 'btn-transparent');
+  const theme = makeThemeToggleButton(noop,palette,light,width).element;
+  const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  icon.setAttribute('viewBox','0 0 24 24');
+  icon.setAttribute('aria-hidden','true');
+  icon.setAttribute('width',String(theme.icon.size / 2));
+  icon.setAttribute('height',String(theme.icon.size / 2));
+  const path = document.createElementNS(icon.namespaceURI,'path');
+  path.setAttribute('d',theme.icon.path);
+  path.setAttribute('fill','currentColor');
+  icon.append(path);
+  button.replaceChildren(icon);
+  button.style.backgroundColor = rgba(theme.surfaceColor);
+  const style = document.documentElement.style;
+  const shadow = surface.outerShadow;
+  style.setProperty('--lg-shadow',shadow.offsetX+'px '+shadow.offsetY+'px '+shadow.radius+'px '+rgba(shadow.color,shadow.alpha));
+  style.setProperty('--lg-container',rgba(container.surfaceColor));
+  style.setProperty('--lg-filter','blur('+container.blurRadius+'px) saturate('+container.saturation+')');
+  style.setProperty('--lg-surface',rgba(surface.surfaceColor,light ? surface.surfaceColor[3] : .12));
+  style.setProperty('--lg-clear',rgba(clear.surfaceColor));
+  style.setProperty('--lg-dim',rgba(indicator.isBottomTabIndicator.dimColor,.1));
+  style.setProperty('--lg-highlight',rgba(indicator.highlight.color,indicator.highlight.alpha * (light ? 1 : .52)));
+}
+
+// Sample the catalog's analytic springs once. The compositor interpolates the frames.
+const samples = Array.from({length:31},(_,i)=>{
+  const offset = i/30, t = offset*.46;
+  const position = springStepCritical(1,0,0,t,TOGGLE_VALUE_OMEGA_N);
+  const axis = (frequency,damping)=>springStepUnderdamped(0,frequency,0,t,frequency,damping).current;
+  return {offset, distance:position.current,
+    along:axis(TOGGLE_SCALE_X_OMEGA_N,TOGGLE_SCALE_X_DAMPING_RATIO),
+    across:axis(TOGGLE_SCALE_Y_OMEGA_N,TOGGLE_SCALE_Y_DAMPING_RATIO)};
+});
+
+// Only distort the backdrop while the indicator travels. The maps were drawn
+// with the catalog's WebGL SDF and circleMap, at its native 56 dp height.
+function lensFilter(rect) {
+  const ratio = rect.width / rect.height;
+  const index = ratio < 1.45 ? 0 : ratio < 3.6 ? 1 : 2;
+  const id = 'lg-refraction-' + index;
+  if (!document.getElementById(id)) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('width','0');
+    svg.setAttribute('height','0');
+    svg.style.position = 'absolute';
+    svg.setAttribute('aria-hidden','true');
+    // R and G encode the X and Y offset in [0,1]. Keep sRGB neutral at .5.
+    svg.innerHTML = `<defs><filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage href="${lenses[index]}" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
+      <feDisplacementMap in="SourceGraphic" in2="map" xChannelSelector="R" yChannelSelector="G"/>
+    </filter></defs>`;
+    document.body.append(svg);
+  }
+  const map = document.getElementById(id).querySelector('feDisplacementMap');
+  map.setAttribute('scale',String(2 * indicator.refractionAmount * rect.height / indicator.rect.h));
+  return 'url(#'+id+')';
+}
+
 // The moving surface is separate from the label, so only the glass stretches.
 const groups = ['.console-nav','.ed-nav','.segmented','.sort-control','#order','#facets','.cat-nav'];
 const active = '[aria-current=page],[aria-pressed=true]';
@@ -14,10 +97,12 @@ function glide(from, target) {
   const frame = (distance, sx, sy, opacity, offset) => ({
     transform:'translate('+x*distance+'px,'+y*distance+'px) scale('+sx+','+sy+')', opacity, offset
   });
-  flight?.cancel();
+  flight?.();
   const lens = document.createElement('span');
   lens.className = 'moving-glass';
   lens.setAttribute('aria-hidden','true');
+  if (!matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)').matches &&
+      CSS.supports('backdrop-filter','url(#lens)')) lens.style.backdropFilter = lensFilter(to);
   document.body.append(lens);
   Object.assign(lens.style,{left:to.left+'px',top:to.top+'px',width:to.width+'px',height:to.height+'px',
     borderRadius:getComputedStyle(target).borderRadius});
@@ -26,18 +111,25 @@ function glide(from, target) {
     {backgroundColor:'transparent',backgroundImage:'none',boxShadow:'none',color:'var(--ink)',offset:.46},
     {}
   ],{duration:310});
-  const motion = lens.animate([
-    frame(1,from.width/to.width,from.height/to.height,.75,0),
-    frame(.52,horizontal ? 1+stretch : .92,horizontal ? .9 : 1+stretch,1,.34),
-    frame(-.025,horizontal ? .94 : 1.05,horizontal ? 1.06 : .95,.95,.69),
-    frame(0,1,1,0,1)
-  ],{duration:425,easing:'cubic-bezier(.28,.12,.18,1)'});
-  motion.onfinish = motion.oncancel = () => {
+  const motion = lens.animate(samples.map(({offset,distance,along,across})=>{
+    const sx = 1+(from.width/to.width-1)*distance;
+    const sy = 1+(from.height/to.height-1)*distance;
+    const extension = 1 + stretch*along*1.7;
+    const compression = 1 - stretch*across*.65;
+    return frame(distance,sx*(horizontal ? extension : compression),sy*(horizontal ? compression : extension),
+      Math.min(1,(1-offset)*2),offset);
+  }),{duration:460});
+  // Slow compositors and background tabs may defer the finish event.
+  function cleanup() {
+    clearTimeout(deadline);
+    motion.onfinish = motion.oncancel = null;
+    motion.cancel();
     settle.cancel();
     lens.remove();
-    if (flight === motion) flight = null;
-  };
-  flight = motion;
+    if (flight === cleanup) flight = null;
+  }
+  const deadline = setTimeout(cleanup,650);
+  motion.onfinish = motion.oncancel = flight = cleanup;
 }
 
 // Capture the old rectangle before a handler replaces the buttons. Async sort,

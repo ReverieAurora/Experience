@@ -1,4 +1,4 @@
-import { initGlassMotion } from './glass-motion.js';
+import { initGlassMotion, applyGlassTheme } from './glass-motion.js';
 // Header, footer, theme, search mount and ambient motion shared by every page.
 import { $, $$, el, svg, icons, pageRefresh, loadSite, readPreference, reducedMotion, savePreference } from './core.js';
 import { initSearch } from './search.js';
@@ -13,7 +13,7 @@ const nav = [
 function header(page, onRefresh) {
   const searchButton = el('button', { class: 'icon-btn', type: 'button', 'data-search': '', 'aria-label': '搜索（Ctrl K）' },
     svg(icons.search), el('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K'));
-  const themeButton = el('button', { class: 'icon-btn theme-btn', type: 'button', 'aria-label': '切换深浅色' }, svg(icons.moon), svg(icons.sun));
+  const themeButton = el('button', { class: 'icon-btn theme-btn', type: 'button', 'aria-label': '切换深浅色' });
   const write = el('a', { class: 'btn btn-sm write-btn', href: '/editor/', target: '_blank', rel: 'noopener', 'aria-label': '写作后台' }, svg(icons.pen), el('span', {}, '写作后台'));
   const adminBtn = el('a', { class: 'btn btn-sm admin-btn', href: '/admin/', 'aria-label': '管理后台', hidden: true }, '管理后台');
   loadSite().then((site) => { if (site?.admin) adminBtn.hidden = false; });
@@ -68,7 +68,9 @@ function footer() {
   return el('div', { class: 'wrap footer-inner' },
     el('span', { class: 'latin' }, 'Robotics Field Notes'),
     el('span', {}, '机你太美 · 把赛场经验，留给下一届。'),
-    el('nav', { 'aria-label': '页脚' }, el('a', { href: '/editor/', target: '_blank', rel: 'noopener' }, '编辑后台'), repo));
+    el('nav', { 'aria-label': '页脚' }, el('a', { href: '/editor/', target: '_blank', rel: 'noopener' }, '编辑后台'),
+      el('a', { href:'https://github.com/ReverieAurora/Experience/tree/feature/retiehe-compatible/tools/glass', rel:'noopener' }, '玻璃组件源码'),
+      repo));
 }
 
 function setTheme(theme) {
@@ -76,6 +78,7 @@ function setTheme(theme) {
   $('meta[name="theme-color"]')?.setAttribute('content', theme === 'night' ? '#090b0f' : '#f3f0e9');
   const button = $('.theme-btn');
   if (button) {
+    applyGlassTheme(button, theme !== 'night');
     button.setAttribute('aria-pressed', String(theme === 'night'));
     button.title = theme === 'night' ? '切换到浅色' : '切换到深色';
   }

@@ -120,6 +120,20 @@ async function checkBrowser() {
         }
         const timing = await command('Runtime.evaluate',{expression:'JSON.stringify({readyMs:Math.round(performance.now()),requests:performance.getEntriesByType("resource").length,indexRequests:performance.getEntriesByType("resource").filter(r=>r.name.includes("/data/index.node.js")).length})'});
         console.log(path,timing.result.value);
+        const glass = await command('Runtime.evaluate',{expression:`(()=>{
+          const theme = document.querySelector('.theme-btn svg path');
+          const selected = document.querySelector('.ed-nav [aria-pressed=true],.cat-nav [aria-current],.console-nav [aria-current],#layout [aria-pressed=true]');
+          const dim = getComputedStyle(document.documentElement).getPropertyValue('--lg-dim');
+          if (!theme || !dim) return false;
+          if (!selected) return true;
+          const probe = document.createElement('span');
+          probe.style.backgroundColor = dim;
+          document.body.append(probe);
+          const matches = getComputedStyle(selected).backgroundColor === getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return matches;
+        })()`});
+        assert.equal(glass.result?.value,true,path+' should use the catalog theme and tab surface');
         const refresh = await command('Runtime.evaluate',{expression:"document.querySelectorAll('.site-header button.page-refresh').length"});
         assert.equal(refresh.result.value,1,path+' should have one page refresh button');
         if (['/','/experience.html','/projects.html','/resources.html'].includes(path)) {
