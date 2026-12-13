@@ -107,7 +107,7 @@ async function checkBrowser() {
         ['/','#tiles .tile'], ['/experience.html','#results .entry, #results .state'],
         ['/projects.html','#project-list .card, #project-list .state'],
         ['/resources.html','#resource-list .card, #resource-list .state'],
-        ['/editor/','.library'], ['/admin/','.console-panels #stats-panel .status-list'],
+        ['/editor/','.library'], ['/editor/?new=experience&type=pitfall&category=motor','.library'], ['/admin/','.console-panels #stats-panel .status-list'],
       ]) {
         const nav = await command('Page.navigate',{url:new URL(path,origin).href});
         assert.ok(!nav.errorText,path+' '+nav.errorText);
@@ -120,6 +120,39 @@ async function checkBrowser() {
         }
         const timing = await command('Runtime.evaluate',{expression:'JSON.stringify({readyMs:Math.round(performance.now()),requests:performance.getEntriesByType("resource").length,indexRequests:performance.getEntriesByType("resource").filter(r=>r.name.includes("/data/index.node.js")).length})'});
         console.log(path,timing.result.value);
+        if (path === '/' || path === '/experience.html') {
+          const links = await command('Runtime.evaluate',{expression:"[...document.querySelectorAll('a[href*=editor]')].every(a=>!new URL(a.href).searchParams.has('new'))"});
+          assert.equal(links.result.value,true,'Workspace link requests a new article');
+        }
+        if (path.startsWith('/editor/')) {
+          const check = await command('Runtime.evaluate',{expression:"!document.querySelector('.experience-dialog[open]')"});
+          assert.equal(check.result.value,true,'Unexpected new experience dialog');
+          const opened = await command('Runtime.evaluate',{expression:"document.querySelector('.ed-head button:last-child').click(); !!document.querySelector('.experience-dialog[open]')"});
+          assert.equal(opened.result.value,true,'New button did not open dialog');
+        }
+        if (path === '/editor/') {
+          const templates = await command('Runtime.evaluate',{expression: '(' + function verifyTemplates() {
+            const q = selector => document.querySelector(selector);
+            q('.experience-dialog[open]').close();
+            q('.ed-nav button:nth-child(2)').click();
+            q('.ed-head button:last-child').click();
+            const active = () => q('.template-dialog[open] [aria-pressed=true]').dataset.tpl;
+            if (active() !== 'projects') return 'incorrect default';
+            q('[data-tpl=resource]').click();
+            if (active() !== 'resource') return 'selection failed';
+            q('.template-dialog .template-picker button').click();
+            q('.template-form input').value = 'Test template';
+            q('.template-form textarea').value = 'Reusable summary';
+            q('.template-form form').requestSubmit();
+            const name = () => q('.template-dialog select').selectedOptions[0].textContent;
+            if (name() !== 'Test template') return 'save failed';
+            q('[data-tpl=projects]').click();
+            if (q('.template-dialog select').options.length !== 1) return 'wrong template type';
+            q('[data-tpl=resource]').click();
+            return q('.template-dialog select').options[1].textContent;
+          }.toString() + ')()'});
+          assert.equal(templates.result?.value,'Test template',templates.exceptionDetails?.exception?.description);
+        }
         if (path === '/admin/') {
           const check = await command('Runtime.evaluate',{expression:"['overview','reviews','members','content','sync'].every(id=>document.querySelector('#'+id+' .panel, #'+id+' .console-form'))"});
           assert.equal(check.result.value,true,'Missing dashboard section');

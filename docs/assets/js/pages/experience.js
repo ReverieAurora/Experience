@@ -434,7 +434,11 @@ function render(reorder = false) {
   $('#page-title').textContent = title;
   $('#scope-kicker').lastChild.textContent = cat ? ` 经验分享 · ${cat.group}` : (typeName ? ` 经验分享 · ${typeName}` : ' 经验分享');
   document.title = `${title === '经验分享' ? title : `${title} · 经验分享`} · 机你太美`;
-  $('#write-link').href = './editor/?new=experience&' + new URLSearchParams({ type: state.experienceType, group: state.group || '', category: cat?.id || '' });
+  const filters = new URLSearchParams();
+  if (state.experienceType) filters.set('type', state.experienceType);
+  if (cat) filters.set('category', cat.id);
+  else if (state.group) filters.set('group', state.group);
+  $('#write-link').href = filters.size ? './editor/?' + filters : './editor/';
 
   const write = $('.write-btn');
   if (write) write.href = $('#write-link').href;
@@ -478,7 +482,7 @@ function render(reorder = false) {
     results.replaceChildren(el('div', { class: 'state' }, el('strong', {}, '没有同时满足这些条件的经验'), '试试放宽区间，或去掉部分标签。', el('br'), reset));
   } else {
     results.replaceChildren(el('div', { class: 'state' }, el('strong', {}, pool.length ? '没有经验' : '这个分类还没有经验'),
-      '你可以写下第一篇。', el('br'), el('a', { class: 'btn btn-sm', href: $('#write-link').href, style: 'margin-top: 16px' }, '写一篇经验分享')));
+      '你可以写下第一篇。', el('br'), el('a', { class: 'btn btn-sm', href: $('#write-link').href, style: 'margin-top: 16px' }, '进入写作后台')));
   }
 }
 

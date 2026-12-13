@@ -645,48 +645,134 @@ const TEMPLATES = {
   },
 };
 
+// Store only reusable text fields, never ownership, article identifiers or publication flags.
+const templateFields = {
+  experience: {},
+  projects: { season:'赛季', area:'领域', reuse:'可复用要点' },
+  resource: { area:'领域', kind:'资料类型', publisher:'来源' },
+};
+const templateKey = type => draftKey() + '.templates.' + type;
+function personalTemplates(type) {
+  const items = JSON.parse(localStorage.getItem(templateKey(type)) || '[]');
+  if (!Array.isArray(items)) throw Error('模板数据无法读取');
+  return items;
+}
+
+function editTemplate(type, initial, onSaved) {
+  const modal = el('dialog',{class:'experience-dialog template-form','aria-label':'个人模板'});
+  const inputs = {};
+  const labels = { name:'模板名称', ...templateFields[type], summary:'摘要', body:'Markdown 正文' };
+  const fields = Object.entries(labels).map(([key,label]) => {
+    const rows = {summary:2,reuse:2,body:7}[key];
+    const input = rows ? el('textarea',{rows}) : el('input',{maxlength:({season:20,publisher:80}[key] || 40)});
+    input.className = 'input';
+    input.value = initial[key] || '';
+    inputs[key] = input;
+    return field(label,input);
+  });
+  const error = el('p',{role:'alert'});
+  const form = el('form',{class:'ed-form'},el('h2',{},initial.id ? '编辑模板' : '新建模板'),
+    el('p',{class:'ed-help'},TEMPLATES[type].label + ' · 仅保存在当前浏览器，按账号区分'),
+    fields,error,el('div',{class:'tpl-actions'},
+      el('button',{class:'btn btn-quiet',type:'button',onclick:()=>modal.close()},'取消'),
+      el('button',{class:'btn',type:'submit'},'保存模板')));
+  form.onsubmit = event => {
+    event.preventDefault();
+    const item = {id:initial.id || newId()};
+    for (const [key,input] of Object.entries(inputs)) item[key] = input.value;
+    item.name = item.name.trim();
+    if (!item.name) { error.textContent = '请填写模板名称'; inputs.name.focus(); return; }
+    if (!Object.keys(labels).some(key => key !== 'name' && item[key].trim())) {
+      error.textContent = '请填写至少一项模板内容'; return;
+    }
+    try {
+      const items = personalTemplates(type).filter(t => t.id !== item.id);
+      if (items.some(t => t.name === item.name)) { error.textContent = '已有同名模板，请换个名称'; return; }
+      localStorage.setItem(templateKey(type),JSON.stringify([...items,item]));
+    } catch { error.textContent = '保存失败，请检查浏览器存储权限和剩余空间'; return; }
+    modal.close();
+    onSaved(item.id);
+  };
+  modal.append(form);
+  modal.onclose = () => modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+}
+
+function templatePicker(type) {
+  const select = el('select',{class:'select','aria-label':'文章模板'});
+  const error = el('p',{role:'alert'});
+  const current = () => items.find(item => item.id === select.value);
+  let items = [];
+  const add = el('button',{class:'btn btn-sm btn-quiet',type:'button',onclick:()=>editTemplate(type,{},refresh)},'新建模板');
+  const edit = el('button',{class:'chip',type:'button',onclick:()=>editTemplate(type,current(),refresh)},'编辑');
+  const remove = el('button',{class:'chip',type:'button',onclick:()=>{
+    const item = current();
+    if (!confirm('删除个人模板「'+item.name+'」？已创建的文章不受影响。')) return;
+    try {
+      localStorage.setItem(templateKey(type),JSON.stringify(personalTemplates(type).filter(t => t.id !== item.id)));
+      refresh();
+    } catch { error.textContent = '删除失败，请检查浏览器存储权限'; }
+  }},'删除');
+  const sync = () => { edit.hidden = remove.hidden = !current(); };
+  function refresh(id = '') {
+    try { items = personalTemplates(type); error.textContent = ''; }
+    catch { error.textContent = '无法读取本机模板，可继续使用默认模板。'; }
+    select.replaceChildren(el('option',{value:''},type === 'experience' ? '按经验类型生成提纲' : '默认模板'),
+      ...items.map(t => el('option',{value:t.id},t.name)));
+    if (type === 'experience') select.append(el('option',{value:'blank'},'空白文章'));
+    select.value = id;
+    sync();
+  }
+  select.onchange = sync;
+  refresh();
+  return {
+    node:el('div',{class:'template-picker'},field('文章模板',select),el('div',{class:'chips'},add,edit,remove),error),
+    values() {
+      if (select.value === 'blank') return {body:''};
+      const item = current();
+      if (!item) return {};
+      const values = {};
+      for (const key of ['summary','body',...Object.keys(templateFields[type])]) values[key] = item[key] || '';
+      return values;
+    },
+  };
+}
+
 function openNew(cat, draft) {
   if (state.category === 'experience') return newExperience(cat, draft);
-  // Show template picker modal
-  const overlay = el('div', { class: 'tpl-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': '\u9009\u62e9\u6a21\u677f' });
-  const modal = el('div', { class: 'tpl-modal' });
-
-  // Pre-select based on sidebar tab
-  const defaultTpl = state.category === 'projects' ? 'projects' : state.category === 'resources' ? 'resource' : 'experience';
-
-  const cards = Object.entries(TEMPLATES).map(([key, tpl]) => {
-    const card = el('button', { class: 'tpl-card' + (key === defaultTpl ? ' is-active' : ''), type: 'button', 'data-tpl': key },
-      el('span', { class: 'tpl-icon' }, tpl.icon),
-      el('span', { class: 'tpl-label' }, tpl.label),
-      el('span', { class: 'tpl-desc' }, tpl.desc));
-    card.addEventListener('click', () => {
-      for (const c of modal.querySelectorAll('.tpl-card')) c.classList.remove('is-active');
-      card.classList.add('is-active');
-    });
-    return card;
-  });
-
-  const confirmBtn = el('button', { class: 'btn', type: 'button' }, draft ? '导入' : '创建');
-  confirmBtn.addEventListener('click', () => {
-    const active = modal.querySelector('.tpl-card.is-active');
-    const tpl = active?.dataset.tpl || defaultTpl;
-    overlay.remove();
-    if (tpl === 'experience') newExperience(null,draft);
-    else createFromTemplate(tpl,null,draft);
-  });
-  const cancelBtn = el('button', { class: 'btn btn-quiet', type: 'button' }, '\u53d6\u6d88');
-  cancelBtn.addEventListener('click', () => overlay.remove());
-
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
-  overlay.addEventListener('keydown', (event) => { if (event.key === 'Escape') overlay.remove(); });
-
-  modal.replaceChildren(
-    el('h2', { class: 'tpl-title' }, '\u9009\u62e9\u6a21\u677f'),
-    el('div', { class: 'tpl-cards' }, ...cards),
-    el('div', { class: 'tpl-actions' }, cancelBtn, confirmBtn));
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
-  modal.querySelector('.tpl-card.is-active')?.focus();
+  const modal = el('dialog', { class:'experience-dialog template-dialog', 'aria-label':'选择模板' });
+  const slot = el('div',{class:'template-slot'});
+  let selected, picker;
+  const cards = Object.entries(TEMPLATES).map(([key, tpl]) =>
+    el('button', { class:'tpl-card', type:'button', 'data-tpl':key, onclick:event=>{
+      choose(key);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        event.currentTarget.animate([{scale:'.98'}, {scale:'1'}], {duration:180,easing:'ease-out'});
+      }
+    } },
+      el('span', { class:'tpl-icon' }, tpl.icon),
+      el('span', { class:'tpl-label' }, tpl.label),
+      el('span', { class:'tpl-desc' }, tpl.desc)));
+  function choose(key) {
+    if (key === selected) return;
+    selected = key;
+    for (const card of cards) card.setAttribute('aria-pressed',String(card.dataset.tpl === key));
+    picker = draft || key === 'experience' ? null : templatePicker(key);
+    slot.replaceChildren(...(picker ? [picker.node] : []));
+  }
+  choose(state.category === 'projects' ? 'projects' : 'resource');
+  const confirmBtn = el('button',{class:'btn',type:'button',onclick:()=>{
+    modal.close();
+    if (selected === 'experience') newExperience(null,draft);
+    else createFromTemplate(selected,null,draft || picker.values());
+  }},draft ? '导入' : '创建');
+  modal.append(el('h2',{},'选择模板'),el('div',{class:'tpl-cards'},cards),slot,
+    el('div',{class:'tpl-actions'},el('button',{class:'btn btn-quiet',onclick:()=>modal.close()},'取消'),confirmBtn));
+  modal.onclose = () => modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  modal.querySelector('[aria-pressed=true]').focus();
 }
 
 function createFromTemplate(tpl, cat, draft) {
@@ -958,7 +1044,10 @@ function viewEdit() {
   header.insertBefore(preview,saveBtn);
   header.classList.add('writing-head');
   const form = el('div', { class: 'ed-form writing' },el('div',{class:'manuscript'},...formFields.splice(0,2),bodyField),
-    el('details',{open:innerWidth>760},el('summary',{},'文章设置'),...formFields));
+    el('details',{open:innerWidth>760},el('summary',{},'文章设置'),
+      el('button',{type:'button',class:'btn btn-sm btn-quiet',onclick:()=>{
+        editTemplate(type,{...e,id:null,name:'',body:_vditor?.getValue() ?? fallback.value},()=>{ statusEl.textContent = '模板已保存到本机'; });
+      }},'另存为模板'),...formFields));
   const panel = el('div', { class: 'ed-panel', style: 'max-width:900px' }, form);
   const wrap = el('div', {}, header, panel);
 
@@ -1496,17 +1585,17 @@ function newExperience(cat, draft) {
   const entry = { experienceType:scope.type, category:cat?.id || '' };
   const modal = el('dialog',{class:'tpl-modal tpl-overlay experience-dialog','aria-label':draft ? '导入 Markdown' : '新建经验'});
   const error = el('p',{role:'alert'});
-  const blank = el('input',{type:'checkbox'});
+  const picker = draft ? null : templatePicker('experience');
   const confirm = el('button',{class:'btn',onclick:() => {
     const selected = catById(entry.category);
     if (!selected || !typeName(entry.experienceType)) { error.textContent = '请先选择经验类型、方向和分类'; return; }
-    const outline = blank.checked ? [] : outlines[entry.experienceType] || [];
+    const outline = outlines[entry.experienceType] || [];
     modal.close();
-    createFromTemplate('experience',selected,{body:outline.map(h => '## '+h+'\n\n').join(''),...draft,
+    createFromTemplate('experience',selected,{body:outline.map(h => '## '+h+'\n\n').join(''),...(draft || picker.values()),
       experienceType:entry.experienceType, category:selected.id, extraDirectionIds:entry.extraDirectionIds || []});
   }},draft ? '导入' : '开始写作');
   modal.append(el('h2',{},draft ? '导入 Markdown' : '新建经验'),classification(entry,false),
-    draft ? el('p',{},draft.title) : el('label',{},blank,' 使用空白文章，不插入提纲'),error,
+    draft ? el('p',{},draft.title) : picker.node,error,
     el('div',{class:'tpl-actions'},el('button',{class:'btn btn-quiet',onclick:()=>modal.close()},'取消'),confirm));
   document.body.append(modal);
   modal.onclose = () => modal.remove();
@@ -1528,15 +1617,16 @@ function handleEntryLink() {
     document.querySelectorAll('.ed-item').forEach(a => { if (a.dataset.id === row.id) a.click(); });
     return;
   }
-  if (params.has('new') || match) {
+  if (match || ['type','category','group'].some(key => params.has(key))) {
     const cat = catById(params.get('category') || match?.[1]?.replace(/^experience-/, ''));
     scope.type = params.get('type') || '';
     scope.category = cat?.id || '';
     scope.group = cat?.group || params.get('group') || '';
     if (['projects','resources'].includes(match?.[1])) state.category = match[1];
     render();
-    openNew(cat);
-  } else recoverDraft();
+    if (match) return openNew(cat);
+  }
+  recoverDraft();
 }
 
 addEventListener('hashchange',() => {
