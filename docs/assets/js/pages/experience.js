@@ -96,20 +96,25 @@ function rangeProblem() {
   return '';
 }
 
+const searchFields = new WeakMap();
 function matches(entry, words) {
   if (state.function && entry.function !== state.function) return false;
   if (state.evidence && entry.evidence !== state.evidence) return false;
-  const tags = entry.tags.map(lower);
-  if (!state.tags.every((tag) => tags.includes(lower(tag)))) return false;
+  if (state.tags.length || words.length) {
+    if (!searchFields.has(entry)) {
+      searchFields.set(entry,{
+        tags:new Set(entry.tags.map(lower)),
+        text:lower([entry.title,entry.summary,entry.author,entry.text,...entry.tags].join(' ')),
+      });
+    }
+    const fields = searchFields.get(entry);
+    if (!state.tags.every(tag => fields.tags.has(lower(tag))) || !words.every(word => fields.text.includes(word))) return false;
+  }
   for (const [key, { min, max }] of Object.entries(state.ranges)) {
     const value = entry.values?.[key];
     if ((min || max) && typeof value !== 'number') return false;
     if (min && value < Number(min)) return false;
     if (max && value > Number(max)) return false;
-  }
-  if (words.length) {
-    const hay = [entry.title, entry.summary, entry.author, entry.text, ...entry.tags].join(' ').toLowerCase();
-    if (!words.every((word) => hay.includes(word))) return false;
   }
   return true;
 }
@@ -326,6 +331,7 @@ function syncRangeInputs() {
 // ---------- sorting ----------
 let throwCounts = {};
 let sortRequest = 0;
+let sortFrame;
 const SORT_MODES = [
   { id: 'throws', label: '兜不住了', cmp: (a, b) => (throwCounts[b.id] || 0) - (throwCounts[a.id] || 0) },
   { id: 'date-desc', label: '最新优先', cmp: (a, b) => (b.date || '').localeCompare(a.date || '') || a.id.localeCompare(b.id) },
@@ -365,9 +371,11 @@ function buildSortControl() {
           return;
         }
       }
+      if (sortId === mode.id && mode.id !== 'throws') return;
       sortId = mode.id;
       for (const b of wrap.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.sort === sortId));
-      render();
+      cancelAnimationFrame(sortFrame);
+      sortFrame = requestAnimationFrame(() => render(true));
     });
     wrap.append(btn);
   }
@@ -402,7 +410,8 @@ function activePills() {
   return pills;
 }
 
-function render() {
+function render(reorder = false) {
+  if (!reorder) cancelAnimationFrame(sortFrame);
   const cat = findCategory(index, state.category);
   const key = `${state.experienceType}|${state.category}|${state.group}`;
   if (key !== scopeKey) {
@@ -441,8 +450,10 @@ function render() {
 
   const results = $('#results');
   if (list.length) {
-    const positions = new Map([...results.children].map(row => [row.dataset.id,row.getBoundingClientRect().top]));
-    results.replaceChildren(...list.map(entry => entryRow(index,entry,{words,back,showCategory:!cat})));
+    const existing = reorder ? new Map([...results.children].map(row => [row.dataset.id,row])) : new Map();
+    const positions = new Map();
+    if (!reducedMotion.matches) for (const [key,node] of existing) positions.set(key,node.getBoundingClientRect().top);
+    results.replaceChildren(...list.map(entry => existing.get(entry.id) || entryRow(index,entry,{words,back,showCategory:!cat})));
     const updateScores = () => {
       results.querySelectorAll('[data-score]').forEach(node => {
         node.textContent = '💩 ' + (throwCounts[node.dataset.score] || 0);
@@ -451,11 +462,10 @@ function render() {
     if (list.some(entry => entry.experienceType === 'pitfall')) {
       loadCounts().then(values => { throwCounts = values; updateScores(); }).catch(() => {});
     }
-    if (!reducedMotion.matches) for (const row of results.children) {
-      const before = positions.get(row.dataset.id);
-      const delta = before - row.getBoundingClientRect().top;
+    if (!reducedMotion.matches && !reorder) results.animate([{opacity:.48},{opacity:1}],180);
+    const moves = positions.size ? [...results.children].map(row => [row,positions.get(row.dataset.id)-row.getBoundingClientRect().top]) : [];
+    for (const [row,delta] of moves) {
       if (delta) row.animate([{transform:'translateY('+delta+'px)'},{transform:'none'}],{duration:360,easing:'cubic-bezier(.2,.8,.2,1)'});
-      else if (before == null) row.animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],210);
     }
     return;
   }

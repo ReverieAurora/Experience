@@ -1,4 +1,4 @@
-import { $, el, loadSite } from '../assets/js/core.js';
+import { $, el, loadSite, loadIndex } from '../assets/js/core.js';
 import { initShell } from '../assets/js/shell.js?v=544ff4c';
 import { initAccounts } from './accounts.js';
 import { initReviews } from './reviews.js';
@@ -6,7 +6,6 @@ import { initReviews } from './reviews.js';
 window.__rfnAdminBoot?.started();
 initShell('admin');
 
-let _indexPromise;
 let _dashboardPromise;
 
 async function loadAdminDashboard() {
@@ -47,22 +46,11 @@ $('#sync-now').addEventListener('click', async (e) => {
 });
 
 // ── 2. Content stats panel ────────────────────────────────────────────────────
-function loadAdminIndex() {
-  _indexPromise ||= fetch('/data/index.node.js', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(12000) }).then((response) => {
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
-  }).catch((error) => {
-    _indexPromise = null;
-    throw error;
-  });
-  return _indexPromise;
-}
-
 async function loadStats() {
   const panel = $('#stats-panel');
   if (!panel) return;
   try {
-    const index = await loadAdminIndex();
+    const index = await loadIndex();
 
     const expCount = index.experience.length;
     const typeCounts = new Map((index.taxonomy?.experienceTypes || []).map((item) => [item.name, 0]));
@@ -156,7 +144,7 @@ async function loadTaxonomy() {
   const container = $('#taxonomy-list');
   if (!container) return;
   try {
-    const { taxonomy } = await loadAdminIndex();
+    const { taxonomy } = await loadIndex();
     const groups = Object.create(null);
     for (const cat of taxonomy.categories || []) {
       (groups[cat.group] = groups[cat.group] || []).push(cat);
@@ -218,7 +206,7 @@ for (const [id,label,selector] of sections) {
   panels.append(section);
 }
 const reviewLink = nav.querySelector('[href="#reviews"]');
-const reviewCount = $('#review-count');
+const reviewCount = panels.querySelector('#review-count');
 const syncReviewCount = () => {
   const n = Number(reviewCount.textContent);
   reviewLink.textContent = n ? '投稿审核 · '+n : '投稿审核';

@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Glass rim texture · 2x</title>
+<!-- SPDX-License-Identifier: AGPL-3.0
+ Adapted from martin65536/liquid-glass-webgl, 0b90f9fc1cea8c7e59825f9aff1cbb96674b5b80
+ src/components/liquid-glass/shaders/sdf.ts (sdRoundedRect and gradSdRoundedRect).
+ Modified 2026-12-13. Standalone WebGL bake with two directional lights.
+ Open in Chrome and save the canvas as docs/assets/img/glass-rim.png.
+-->
+<canvas width="128" height="128"></canvas>
+<script>
+const canvas = document.querySelector('canvas');
+const gl = canvas.getContext('webgl2',{preserveDrawingBuffer:true,premultipliedAlpha:false});
+const program = gl.createProgram();
+function attach(type,source){
+  const shader=gl.createShader(type);
+  gl.shaderSource(shader,source);
+  gl.compileShader(shader);
+  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+  gl.attachShader(program,shader);
+}
+attach(gl.VERTEX_SHADER,`#version 300 es
+void main(){
+  vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(p*2.-1.,0.,1.);
+}`);
+attach(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;
+out vec4 color;
+float sdRoundedRect(vec2 coord, vec2 halfSize, float radius) {
+    vec2 cornerCoord = abs(coord) - (halfSize - vec2(radius));
+    float outside = length(max(cornerCoord, 0.0)) - radius;
+    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);
+    return outside + inside;
+}
+vec2 gradSdRoundedRect(vec2 coord, vec2 halfSize, float radius) {
+    vec2 cornerCoord = abs(coord) - (halfSize - vec2(radius));
+    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
+        vec2 v = max(cornerCoord, vec2(0.0));
+        // Guard against normalize(0,0) -> NaN
+        float len = length(v);
+        if (len < 1e-6) return vec2(0.0);
+        return sign(coord) * (v / len);
+    } else {
+        float gradX = step(cornerCoord.y, cornerCoord.x);
+        return sign(coord) * vec2(gradX, 1.0 - gradX);
+    }
+}
+void main(){
+  vec2 p=gl_FragCoord.xy-64.;
+  float d=-sdRoundedRect(p,vec2(64.),48.);
+  vec2 n=gradSdRoundedRect(p,vec2(64.),48.);
+  float light=dot(n,normalize(vec2(-.55,1.)));
+  float spec=pow(abs(light),4.);
+  float edge=(1.-smoothstep(.6,3.1,d))*(.48+.52*spec);
+  float bevel=exp(-max(0.,d)*.18)*(.12+.45*spec);
+  float caustic=exp(-pow(abs(d-6.)*.35,2.))*.24*spec;
+  vec3 rgb=mix(vec3(.65,.84,1.),vec3(1.,.95,.82),.5+.5*n.x);
+  color=vec4(mix(rgb,vec3(1.),edge),smoothstep(-.5,.5,d)*min(1.,edge+bevel+caustic));
+}`);
+gl.linkProgram(program);
+if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);
+gl.drawArrays(gl.TRIANGLES,0,3);
+document.title=canvas.toDataURL();
+</script>

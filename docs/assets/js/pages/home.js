@@ -4,28 +4,6 @@ import { entryRow } from '../entries.js';
 
 initShell('home');
 
-// Inline the inscription SVG so page-level CSS (deep-colour filter, etc.) applies directly.
-// Falls back to the <object> already in the HTML if fetch or parse fails.
-(async () => {
-  const figure = document.querySelector('.hero-art');
-  const object = figure?.querySelector('object');
-  if (!object) return;
-  try {
-    const res = await fetch('./assets/img/inscription.node.js', { credentials: 'omit' });
-    if (!res.ok) return;
-    const txt = await res.text();
-    const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
-    const svg = doc.documentElement;
-    if (!svg || svg.querySelector('parsererror')) return;
-    // Let CSS size it; intrinsic aspect ratio comes from viewBox.
-    svg.removeAttribute('width');
-    svg.removeAttribute('height');
-    svg.setAttribute('aria-hidden', 'true'); // figure already has figcaption
-    document.adoptNode(svg);
-    object.replaceWith(svg);
-  } catch { /* keep <object> */ }
-})();
-
 // Hero light follows the pointer with easing.
 const hero = $('.hero');
 if (!reducedMotion.matches && matchMedia('(pointer: fine)').matches) {
@@ -36,8 +14,8 @@ if (!reducedMotion.matches && matchMedia('(pointer: fine)').matches) {
     hero.style.setProperty('--drift-y', ((y - .4)*10).toFixed(1)+'px');
     x += (tx - x) * 0.06;
     y += (ty - y) * 0.06;
-    hero.style.setProperty('--px', `${(x * 100).toFixed(2)}%`);
-    hero.style.setProperty('--py', `${(y * 100).toFixed(2)}%`);
+    hero.style.setProperty('--px', `${(x * innerWidth).toFixed(1)}px`);
+    hero.style.setProperty('--py', `${(y * innerHeight).toFixed(1)}px`);
     frame = Math.abs(tx - x) + Math.abs(ty - y) > 0.001 ? requestAnimationFrame(tick) : 0;
   };
   hero.addEventListener('pointermove', (event) => {

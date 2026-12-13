@@ -124,6 +124,12 @@ export async function mountReaction(article, id) {
     100% { opacity: 0; transform: translateY(-22px); }
   }
 
+  .poop-btn {
+    background:linear-gradient(145deg,#fffe,#ffffff66);
+    border-color:#fffd;
+    backdrop-filter:blur(9px);
+    box-shadow:inset 0 2px 3px white,inset 0 -2px 4px #5437222b,0 6px 20px #182f4626;
+  }
   .poop-btn { cursor:pointer; bottom: max(32px, env(safe-area-inset-bottom)); }
   [role=status] { position:fixed; right:24px; bottom:108px; background:white; color:#333; z-index:51; }
   @media (max-width:800px) {
@@ -131,7 +137,7 @@ export async function mountReaction(article, id) {
     [role=status] { bottom:158px; }
     .tip { display:none; }
   }
-  :host-context([data-theme=night]) .poop-btn { background:#eee6d9; border-color:#806955 }
+  :host-context([data-theme=night]) .poop-btn { background:linear-gradient(145deg,#fff8eddd,#f4dfbd88); border-color:#fff8 }
   @media (prefers-reduced-motion:reduce) { * { animation:none!important; transition:none!important; } }
 </style>
 <button class="poop-btn" id="poopBtn" aria-label="投喂大便">
@@ -402,7 +408,12 @@ export async function mountReaction(article, id) {
     for (const p of ['--px', '--py', '--lx', '--ly']) btn.style.setProperty(p, '0px');
     btn.style.setProperty('--lean', '0deg');
   };
-  addEventListener('pointermove', look);
+  let gazeFrame;
+  addEventListener('pointermove', event => {
+    pointer = event;
+    if (gazeFrame || performance.now() < watching) return;
+    gazeFrame = requestAnimationFrame(() => { gazeFrame = 0; if (pointer) look(pointer); });
+  }, {passive:true});
   document.documentElement.addEventListener('pointerleave', rest);
 
   const status = root.querySelector('[role=status]');

@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/assets/css/site.css">
   <script type="module" src="/assets/js/password-field.js"></script>
   <link rel="stylesheet" href="/admin/admin.css">
+  <link rel="preload" as="script" href="/admin/admin-bundle.node.js?rev=eda1359">
   <script>
     (function () {
       var started = false;
@@ -54,11 +55,11 @@
     })();
     (function () {
       var script = document.createElement('script');
-      script.src = new URL('/admin/admin-bundle.node.js?rev=d6ac676', location.origin).href;
+      script.src = new URL('/admin/admin-bundle.node.js?rev=eda1359', location.origin).href;
       script.onerror = function () {
         window.__rfnAdminBoot.fail('后台脚本请求失败：' + script.src);
       };
-      document.head.appendChild(script);
+      document.addEventListener('DOMContentLoaded', function () { document.head.appendChild(script); }, { once:true });
     })();
   </script>
 </head>

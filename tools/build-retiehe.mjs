@@ -140,4 +140,20 @@ for (const [target, text] of source) {
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, text, { encoding: 'utf8', mode: 0o600 });
 }
+// Production pages already contain all imports. Standalone module preloads
+// would compete with the single CDN entry script and the first data request.
+for (const file of ['index.html','experience.html','record.html','resources.html','projects.html','editor/index.html','admin/index.html']) {
+  const path = resolve(out,file);
+  const markup = (await readFile(path,'utf8')).replace(/^ *<link rel="modulepreload" [^>]+>\r?\n/gm,'');
+  // Start the authenticated read in parallel with the CDN bundle. Attach a
+  // rejection handler immediately, since the entry module may still be loading.
+  const earlyIndex = '<script>window.__rfnIndexRequest=fetch("/data/index.node.js",{cache:"no-store",signal:AbortSignal.timeout(15000)});window.__rfnIndexRequest.catch(function(){});</script>';
+  const html = file.includes('/') ? markup : markup.replace('</head>',earlyIndex+'\n</head>');
+  await writeFile(path,html);
+}
+// The CDN rewrites CSS paths by hash, so embed the shared rim once.
+const rim = await readFile(resolve(docsRoot,'assets/img/glass-rim.png'));
+const cssPath = resolve(out,'assets/css/site.css');
+await writeFile(cssPath,(await readFile(cssPath,'utf8')).replace('../img/glass-rim.png','data:image/png;base64,'+rim.toString('base64')));
+
 console.log(`Retiehe deployment: ${out} (${index.experience.length} notes, ${index.projects.length} projects, ${index.resources.length} resources)`);

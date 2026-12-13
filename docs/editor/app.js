@@ -964,7 +964,7 @@ function viewEdit() {
   requestAnimationFrame(async () => {
     if (!mount.isConnected) return;
     try {
-      await mountVditor(mount, fallback, reportError, (value) => { e.body = value; state.dirty = true; }, editorIsAdmin);
+      await mountVditor(mount, fallback, reportError, (value) => { e.body = value; state.dirty = true; scheduleDraft(); }, editorIsAdmin);
     } catch { reportError(); }
   });
 
@@ -1353,7 +1353,14 @@ function recoverDraft() {
     navigate({...draft,view:'edit',dirty:true,_tpl:contentType(draft.filePath)});
   }
 }
-setInterval(persistDraft, 4000);
+// Serialize Markdown after a pause, not on a perpetual timer.
+let draftTimer;
+function scheduleDraft() {
+  clearTimeout(draftTimer);
+  if (state.view === 'edit') draftTimer = setTimeout(persistDraft,1400);
+}
+for (const event of ['input','change','click','drop']) document.addEventListener(event,scheduleDraft);
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) persistDraft(); });
 addEventListener('pagehide',persistDraft);
 addEventListener('beforeunload',event => {
   if (!state.dirty) return;

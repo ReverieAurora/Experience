@@ -47,7 +47,9 @@ export function savePreference(key, value) {
 
 let indexPromise;
 export function loadIndex() {
-  indexPromise ||= fetch('/data/index.node.js', { cache: 'no-cache' })
+  indexPromise ||= (window.__rfnIndexRequest || fetch('/data/index.node.js', {
+    cache:'no-store', signal:AbortSignal.timeout(15000)
+  }))
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
@@ -59,7 +61,11 @@ export function loadIndex() {
         .forEach((entry, i) => { entry.no = i + 1; });
       index.byId = new Map([...index.experience, ...index.projects].map((entry) => [entry.id, entry]));
       return index;
+    }).catch(error => {
+      indexPromise = null;
+      throw error;
     });
+  window.__rfnIndexRequest = null;
   return indexPromise;
 }
 

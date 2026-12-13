@@ -219,7 +219,12 @@ test('all pages use the complete team logo as their favicon', async () => {
 
 test('editor page uses root-relative paths for shared scripts and styles', async () => {
   const editor = await readFile(join(out, 'editor/index.html'), 'utf8');
-  assert.match(editor, /<link rel="modulepreload" href="\/assets\/js\/shell\.js(?:\?[^"]+)?" crossorigin>/);
+  for (const file of ['index.html','experience.html','record.html','resources.html','projects.html','editor/index.html','admin/index.html']) {
+    const markup = await readFile(join(out,file),'utf8');
+    assert.doesNotMatch(markup,/rel="modulepreload"/,file);
+    if (!file.includes('/')) assert.equal(markup.split('window.__rfnIndexRequest=fetch').length,2,file);
+  }
+  assert.match(await readFile(join(out,'assets/css/site.css'),'utf8'),/data:image\/png;base64,iVBOR/);
   for (const path of ['/assets/js/theme-init.js', '/assets/css/site.css', '/editor/editor.css', '/editor/app.js']) {
     assert.ok(editor.includes(`"${path}"`), `Expected root-relative editor resource ${path}`);
     await stat(join(out, path.slice(1)));

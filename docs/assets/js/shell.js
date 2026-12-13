@@ -124,13 +124,20 @@ export function reveal(nodes, step = 0.06) {
 
 /** Soft spotlight that follows the pointer inside .spot elements. */
 function initSpotlight() {
-  document.addEventListener('pointermove', (event) => {
-    const target = event.target.closest?.('.spot');
-    if (!target) return;
-    const rect = target.getBoundingClientRect();
-    target.style.setProperty('--mx', `${event.clientX - rect.left}px`);
-    target.style.setProperty('--my', `${event.clientY - rect.top}px`);
-  }, { passive: true });
+  if (reducedMotion.matches || !matchMedia('(pointer:fine)').matches) return;
+  let frame = 0, latest;
+  document.addEventListener('pointermove', event => {
+    latest = event;
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const target = latest.target.closest?.('.spot,.panel,.login-card,.type-link,.ed-item');
+      if (!target?.isConnected) return;
+      const rect = target.getBoundingClientRect();
+      target.style.setProperty('--mx', (latest.clientX - rect.left)+'px');
+      target.style.setProperty('--my', (latest.clientY - rect.top)+'px');
+    });
+  }, { passive:true });
 }
 
 export function initShell(page) {
@@ -161,7 +168,14 @@ export function initShell(page) {
       import('./reactions.js').catch(() => {});
     }
   } catch {}
-  const onScroll = () => headerNode.classList.toggle('is-scrolled', scrollY > 12);
+  let settled;
+  const onScroll = event => {
+    headerNode.classList.toggle('is-scrolled', scrollY > 12);
+    if (!event) return;
+    if (!settled) headerNode.classList.add('moving');
+    clearTimeout(settled);
+    settled = setTimeout(() => { headerNode.classList.remove('moving'); settled = 0; },150);
+  };
   addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 }

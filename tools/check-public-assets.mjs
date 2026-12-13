@@ -101,6 +101,31 @@ async function checkBrowser() {
       awaitPromise:true,returnByValue:true
     });
     if (result.exceptionDetails) throw Error(result.exceptionDetails.text);
+    // Only run workspace checks in the disposable local preview.
+    if (origin.hostname === '127.0.0.1') {
+      for (const [path,selector] of [
+        ['/','#tiles .tile'], ['/experience.html','#results .entry, #results .state'],
+        ['/projects.html','#project-list .card, #project-list .state'],
+        ['/resources.html','#resource-list .card, #resource-list .state'],
+        ['/editor/','.library'], ['/admin/','.console-panels #stats-panel .status-list'],
+      ]) {
+        const nav = await command('Page.navigate',{url:new URL(path,origin).href});
+        assert.ok(!nav.errorText,path+' '+nav.errorText);
+        const expression = '!!document.querySelector('+JSON.stringify(selector)+')';
+        for (let i=0;i<100;i++) {
+          const ready = await command('Runtime.evaluate',{expression});
+          if (ready.result?.value) break;
+          if (i===99) throw Error(path+' missing '+selector);
+          await new Promise(resolve=>setTimeout(resolve,100));
+        }
+        const timing = await command('Runtime.evaluate',{expression:'JSON.stringify({readyMs:Math.round(performance.now()),requests:performance.getEntriesByType("resource").length,indexRequests:performance.getEntriesByType("resource").filter(r=>r.name.includes("/data/index.node.js")).length})'});
+        console.log(path,timing.result.value);
+        if (path === '/admin/') {
+          const check = await command('Runtime.evaluate',{expression:"['overview','reviews','members','content','sync'].every(id=>document.querySelector('#'+id+' .panel, #'+id+' .console-form'))"});
+          assert.equal(check.result.value,true,'Missing dashboard section');
+        }
+      }
+    }
     return result.result.value;
   } finally {
     clearTimeout(timeout);
