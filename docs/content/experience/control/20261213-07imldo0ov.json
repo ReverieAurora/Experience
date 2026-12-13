@@ -1,0 +1,19 @@
+{
+  "title": "使用can总线时遇到的硬件问题",
+  "summary": "",
+  "category": "control",
+  "experienceType": "pitfall",
+  "function": "speed",
+  "tags": [
+    "can",
+    "屎"
+  ],
+  "evidence": "none",
+  "body": "## 问题现象\n\ncan总线上某个电调无反馈、整条总线无反馈\n\n## 如何排查\n\n尽可能控制变量进行排查\n\n1、先使用万用表蜂鸣档测试通断，还有**high low两条线有没有接反**\n\n2、换一个电调、换一个分电板测试确保电调、分电板是完好的\n",
+  "links": [],
+  "author": "",
+  "date": "2026-12-13T06:41:30.748Z",
+  "extraDirectionIds": [
+    "hardware"
+  ]
+}
