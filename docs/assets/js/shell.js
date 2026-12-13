@@ -1,5 +1,5 @@
 // Header, footer, theme, search mount and ambient motion shared by every page.
-import { $, $$, el, svg, icons, loadSite, readPreference, reducedMotion, savePreference } from './core.js';
+import { $, $$, el, svg, icons, pageRefresh, loadSite, readPreference, reducedMotion, savePreference } from './core.js';
 import { initSearch } from './search.js';
 
 const nav = [
@@ -9,7 +9,7 @@ const nav = [
   ['resources', '/resources.html', '资料推荐'],
 ];
 
-function header(page) {
+function header(page, onRefresh) {
   const searchButton = el('button', { class: 'icon-btn', type: 'button', 'data-search': '', 'aria-label': '搜索（Ctrl K）' },
     svg(icons.search), el('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K'));
   const themeButton = el('button', { class: 'icon-btn theme-btn', type: 'button', 'aria-label': '切换深浅色' }, svg(icons.moon), svg(icons.sun));
@@ -22,7 +22,7 @@ function header(page) {
       el('span', {}, el('strong', {}, '机你太美'), el('small', {}, 'Robotics Field Notes'))),
     el('nav', { class: 'site-nav', 'aria-label': '主要导航' },
       nav.map(([id, href, label]) => el('a', { href, 'aria-current': id === page || (page === 'record' && id === document.body.dataset.section) ? 'page' : null }, label))),
-    el('div', { class: 'header-actions' }, searchButton, themeButton, adminBtn, accountButton(), page === 'editor' ? null : write));
+    el('div', { class: 'header-actions' }, searchButton, pageRefresh(onRefresh), themeButton, adminBtn, accountButton(), page === 'editor' ? null : write));
 }
 
 const userIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.3-3.6 4.2-5.4 7.5-5.4s6.2 1.8 7.5 5.4"/></svg>';
@@ -140,11 +140,11 @@ function initSpotlight() {
   }, { passive:true });
 }
 
-export function initShell(page) {
+export function initShell(page, onRefresh) {
   document.body.dataset.page = page;
   document.body.prepend(el('div', { class: 'ambient', 'aria-hidden': 'true' }));
   const headerNode = $('.site-header');
-  headerNode.replaceChildren(header(page));
+  headerNode.replaceChildren(header(page, onRefresh));
   // Share a named title across list/detail navigation, including browser Back.
   const matchTitle = (url) => {
     document.querySelectorAll('[data-transition-title]').forEach(n => { n.style.viewTransitionName=''; delete n.dataset.transitionTitle; });

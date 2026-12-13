@@ -2,7 +2,7 @@ import { includeInlineOption, inlineOptionName, validArticleOption } from '../as
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
 import { blockEditor, composeTemplate } from './template-blocks.js';
-import { el, $, loadSite, safeHttps, svg } from '../assets/js/core.js';
+import { el, $, loadSite, safeHttps } from '../assets/js/core.js';
 import './vendor/vditor/dist/js/i18n/zh_CN.js';
 import { initShell } from '../assets/js/shell.js?v=544ff4c';
 
@@ -114,6 +114,12 @@ function navigate(patch) {
   destroyVditor();
   Object.assign(state, { dirty: false, submitted: false, readonly: false, returnView: 'list' }, patch);
   render();
+  if (state.view === 'submissions') {
+    refreshEditor().catch(error=>{
+      const list = $('.ed-list');
+      if (state.view === 'submissions' && list) list.prepend(el('p',{role:'alert'},'投稿刷新失败，'+error.message));
+    });
+  }
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -403,71 +409,110 @@ function setSubmissions({ submissions, ownedPaths }) {
   state.ownedPaths = new Set(ownedPaths);
 }
 
-function refreshButton(label) {
-  return el('button', { class: 'icon-btn ed-refresh', type: 'button', 'aria-label': label },
-    svg('<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v5h-5M4 20v-5h5"/><path d="M19.3 8a8 8 0 0 0-13.8-1.1M4.7 16a8 8 0 0 0 13.8 1.1"/></svg>'));
+const workspaceIdentity = site => JSON.stringify([site.admin?.login,site.user?.username,site.user?.mustChangePassword]);
+
+// Discard stale responses if the user moved to another view or started editing.
+async function refreshEditor() {
+  if (!state.index) return location.reload();
+  if (state.saving) return '正在保存，请稍后刷新';
+  const view = $('#app').firstElementChild;
+  const current = () => view.isConnected && !state.saving;
+  const response = await fetch('/site.node.js',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+  if (!response.ok) throw new Error('无法核对当前账号，请稍后重试。');
+  const site = await response.json();
+  if (!current()) return;
+  if (workspaceIdentity(site) !== workspaceIdentity(await loadSite())) {
+    persistDraft();
+    return location.reload();
+  }
+  if (state.view === 'submissions') {
+    const data = await fetchSubmissions();
+    if (!current()) return;
+    setSubmissions(data);
+    render();
+    return '投稿状态已更新';
+  }
+  if (state.view === 'settings') {
+    if (state.dirty) return '有未保存的分类修改，请先保存再刷新';
+    await ensureToken();
+    const {text,sha} = await ghReadFile('docs/content/taxonomy.json');
+    if (!current() || state.dirty) return;
+    state.settingsTaxonomy = JSON.parse(text);
+    state.taxonomySha = sha;
+    render();
+    return '分类与参数已更新';
+  }
+  const editing = state.view === 'edit';
+  const initialSha = state.fileSha;
+  const loadArticle = editing && !state.isNew && !state.dirty && !state.submitted && state.returnView !== 'submissions';
+  const [indexData, memberData, article] = await Promise.all([
+    fetchEditorIndex(),
+    editorIsAdmin ? null : fetchSubmissions(),
+    loadArticle ? readArticle(state.filePath,!state.readonly) : null,
+  ]);
+  if (!current()) return;
+  setEditorIndex(indexData);
+  if (memberData) setSubmissions(memberData);
+  if (editing) {
+    if (!article || state.dirty || state.fileSha !== initialSha) {
+      persistDraft();
+      return '列表已更新，当前稿件已保留';
+    }
+    navigate({view:'edit',entry:article.entry,fileSha:article.sha,readonly:state.readonly});
+    return '文章已更新';
+  }
+  render();
+  return '文章列表已更新';
 }
 
 function viewSubmissions() {
   const panel = el('div', {});
-  const refresh = refreshButton('刷新我的投稿');
   const list = el('div', { class: 'ed-list' });
   const labels = { pending: '待审核', publishing: '发布中', approved: '已批准', rejected: '已驳回', conflict: '版本冲突' };
-  async function refreshList() {
-    refresh.disabled = true;
-    list.textContent = '正在读取稿件…';
-    try {
-      const data = await fetchSubmissions();
-      if (!list.isConnected) return;
-      setSubmissions(data);
-      const rows = state.submissions.map(item => {
-        const status = el('p', {}, `${labels[item.status] || item.status} · ${item.createdAt.slice(0, 10)}`);
-        const open = el('button', { type: 'button', class: 'btn btn-sm btn-quiet' },
-          item.status === 'rejected' || item.status === 'conflict' ? '打开并修改' : '查看稿件');
-        open.addEventListener('click', async () => {
-          open.disabled = true;
-          try {
-            const { submission } = await fetchSubmissions({}, item.id);
-            if (!open.isConnected) return;
-            const path = 'docs/' + item.path;
-            const entry = JSON.parse(submission.content);
-            if (item.path.startsWith('content/templates/')) {
-              editTemplate(entry.templateType,{...entry,name:entry.title,id:item.path.split('/').pop().slice(0,-5)},
-                ()=>{ status.textContent = '个人模板已保存，可在新建页面选择并重新提交。'; });
-              return;
-            }
-            const editable = ['rejected', 'conflict'].includes(submission.status);
-            let sha = item.baseSha;
-            let targetPath = path;
-            if (editable) {
-              const response = await fetch(`/editor/read.node.js?path=${encodeURIComponent(item.path)}`, { cache: 'no-store' });
-              const data = await response.json().catch(() => ({}));
-              if (response.ok) {
-                if (sha !== data.sha && !confirm('这份稿件基于旧版本。是否载入稿件，并在核对新版本后重新提交？')) return;
-                sha = data.sha;
-              } else if (response.status === 403 && !sha) {
-                const id = newId();
-                targetPath = item.path.startsWith('content/experience/')
-                  ? `docs/content/experience/${item.path.split('/')[2]}/${id}.json`
-                  : `docs/${item.path.split('/').slice(0, -1).join('/')}/${id}.json`;
-                sha = '';
-              } else if (response.status !== 404) throw new Error(data.error || `HTTP ${response.status}`);
-            }
-            if (open.isConnected) navigate({ view: 'edit', filePath: targetPath, fileSha: sha, isNew: !sha, entry,
-              _tpl: null, readonly: !editable, dirty: editable, returnView: 'submissions' });
-          } catch (error) { status.textContent = `稿件读取失败：${error.message}`; }
-          finally { open.disabled = false; }
-        });
-        return el('div', { class: 'ed-item ed-submission' }, el('div', {}, el('h3', {}, (item.path.startsWith('content/templates/') ? '模板 · ' : '') + item.title), status,
-          item.reviewNote ? el('p', {}, item.reviewNote) : null), open);
-      });
-      list.replaceChildren(...(rows.length ? rows : [el('p', { class: 'ed-empty' }, '暂无投稿记录。')]));
-    } catch (error) { list.textContent = `稿件读取失败：${error.message}`; }
-    finally { refresh.disabled = false; }
-  }
-  refresh.addEventListener('click', refreshList);
-  panel.append(el('div', { class: 'ed-head' }, el('h2', {}, '我的投稿'), el('span', { class: 'spacer' }), refresh), list);
-  refreshList();
+
+  const rows = state.submissions.map(item => {
+    const status = el('p', {}, `${labels[item.status] || item.status} · ${item.createdAt.slice(0, 10)}`);
+    const open = el('button', { type: 'button', class: 'btn btn-sm btn-quiet' },
+      item.status === 'rejected' || item.status === 'conflict' ? '打开并修改' : '查看稿件');
+    open.addEventListener('click', async () => {
+      open.disabled = true;
+      try {
+        const { submission } = await fetchSubmissions({}, item.id);
+        if (!open.isConnected) return;
+        const path = 'docs/' + item.path;
+        const entry = JSON.parse(submission.content);
+        if (item.path.startsWith('content/templates/')) {
+          editTemplate(entry.templateType,{...entry,name:entry.title,id:item.path.split('/').pop().slice(0,-5)},
+            ()=>{ status.textContent = '个人模板已保存，可在新建页面选择并重新提交。'; });
+          return;
+        }
+        const editable = ['rejected', 'conflict'].includes(submission.status);
+        let sha = item.baseSha;
+        let targetPath = path;
+        if (editable) {
+          const response = await fetch(`/editor/read.node.js?path=${encodeURIComponent(item.path)}`, { cache: 'no-store' });
+          const data = await response.json().catch(() => ({}));
+          if (response.ok) {
+            if (sha !== data.sha && !confirm('这份稿件基于旧版本。是否载入稿件，并在核对新版本后重新提交？')) return;
+            sha = data.sha;
+          } else if (response.status === 403 && !sha) {
+            const id = newId();
+            targetPath = item.path.startsWith('content/experience/')
+              ? `docs/content/experience/${item.path.split('/')[2]}/${id}.json`
+              : `docs/${item.path.split('/').slice(0, -1).join('/')}/${id}.json`;
+            sha = '';
+          } else if (response.status !== 404) throw new Error(data.error || `HTTP ${response.status}`);
+        }
+        if (open.isConnected) navigate({ view: 'edit', filePath: targetPath, fileSha: sha, isNew: !sha, entry,
+          _tpl: null, readonly: !editable, dirty: editable, returnView: 'submissions' });
+      } catch (error) { status.textContent = `稿件读取失败：${error.message}`; }
+      finally { open.disabled = false; }
+    });
+    return el('div', { class: 'ed-item ed-submission' }, el('div', {}, el('h3', {}, (item.path.startsWith('content/templates/') ? '模板 · ' : '') + item.title), status,
+      item.reviewNote ? el('p', {}, item.reviewNote) : null), open);
+  });
+  list.replaceChildren(...(rows.length ? rows : [el('p', { class: 'ed-empty' }, '暂无投稿记录。')]));
+  panel.append(el('div', { class: 'ed-head' }, el('h2', {}, '我的投稿')), list);
   return panel;
 }
 
@@ -487,35 +532,33 @@ function viewList() {
       addBtn);
   }
 
-  const refresh = refreshButton('刷新文章列表');
-  const refreshError = el('p', { class: 'ed-status err', role: 'alert', hidden: true });
-  refresh.addEventListener('click', async () => {
-    refresh.disabled = true;
-    refreshError.hidden = true;
-    try {
-      const [indexData, memberData] = await Promise.all([
-        fetchEditorIndex(),
-        editorIsAdmin ? null : fetchSubmissions(),
-      ]);
-      if (!refresh.isConnected) return;
-      setEditorIndex(indexData);
-      if (memberData) setSubmissions(memberData);
-      render();
-      $('.ed-refresh')?.focus({ preventScroll: true });
-    } catch (error) {
-      refreshError.textContent = `刷新失败：${error.message}`;
-      refreshError.hidden = false;
-    } finally { refresh.disabled = false; }
-  });
-
   return el('div', {},
     el('div', { class: 'ed-head' },
       el('h2', {}, CONTENT_SECTIONS[state.category]),
       el('span', { class: 'spacer' }),
-      refresh,
       markdownImportControl((draft) => openNew(catById(scope.category), draft)),
       el('button', { class: 'btn btn-sm', type: 'button', onclick() { openNew(catById(scope.category)); } }, '\u65b0\u5efa')),
-    refreshError, content);
+    content);
+}
+
+async function readArticle(path, editable) {
+  let entry, sha;
+  if (editorIsAdmin) {
+    await ensureToken();
+    const file = await ghReadFile(path);
+    entry = JSON.parse(file.text);
+    sha = file.sha;
+  } else {
+    const endpoint = editable ? '/editor/read.node.js' : '/content.node.js';
+    const response = await fetch(`${endpoint}?path=${encodeURIComponent(path.slice(5))}`, {
+      credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    entry = editable ? data.entry : data;
+    sha = editable ? data.sha : null;
+  }
+  return {entry,sha};
 }
 
 // List row rendered from preloaded index metadata — no network call.
@@ -539,22 +582,7 @@ function entryItem(item) {
     a.setAttribute('aria-busy', 'true');
     errorMessage.textContent = '';
     try {
-      let entry, sha;
-      if (editorIsAdmin) {
-        await ensureToken();
-        const file = await ghReadFile(path);
-        entry = JSON.parse(file.text);
-        sha = file.sha;
-      } else {
-        const endpoint = editable ? '/editor/read.node.js' : '/content.node.js';
-        const response = await fetch(`${endpoint}?path=${encodeURIComponent(item.path)}`, {
-          credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000),
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-        entry = editable ? data.entry : data;
-        sha = editable ? data.sha : null;
-      }
+      const {entry,sha} = await readArticle(path,editable);
       if (a.isConnected) navigate({ view: 'edit', filePath: path, fileSha: sha, isNew: false, entry, readonly: !editable });
     } catch (error) {
       if (a.isConnected) errorMessage.textContent = `读取失败：${error.message}`;
@@ -1462,7 +1490,7 @@ function render() {
 async function init() {
   const app = document.getElementById('app');
   try {
-    initShell('editor');
+    initShell('editor',refreshEditor);
     // Use the same fresh site response that supplies the shared header. Editor
     // permissions must never come from cached identity or failed JSON requests.
     const site = await loadSite();

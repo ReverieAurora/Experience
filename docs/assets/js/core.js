@@ -30,6 +30,7 @@ export function svg(markup) {
 }
 
 export const icons = {
+  refresh: '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v5h-5M4 20v-5h5"/><path d="M19.3 8a8 8 0 0 0-13.8-1.1M4.7 16a8 8 0 0 0 13.8 1.1"/></svg>',
   search: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>',
   moon: '<svg class="i-moon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20.5 14A8.8 8.8 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg>',
   sun: '<svg class="i-sun" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5m0 15V22M2 12h2.5m15 0H22M4.9 4.9l1.8 1.8m10.6 10.6 1.8 1.8m0-14.2-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>',
@@ -37,6 +38,39 @@ export const icons = {
   list: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 3.5h12M2 8h12M2 12.5h12"/></svg>',
   grid: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="4.5" height="4.5" rx="1"/><rect x="9.5" y="2" width="4.5" height="4.5" rx="1"/><rect x="2" y="9.5" width="4.5" height="4.5" rx="1"/><rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1"/></svg>',
 };
+
+function reloadPage() {
+  const edited = $$('#main input:not([type=search]), #main textarea').some(input =>
+    input.type === 'file' ? input.files.length : input.value !== input.defaultValue);
+  if (edited && !confirm('刷新会清空尚未提交的表单内容，继续吗？')) return;
+  location.reload();
+}
+
+export function pageRefresh(onRefresh = reloadPage) {
+  const button = el('button',{class:'icon-btn page-refresh',type:'button',title:'刷新当前页','aria-label':'刷新当前页'},svg(icons.refresh));
+  let timeout;
+  button.onclick = async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.setAttribute('aria-busy','true');
+    let message;
+    try { sessionStorage.removeItem('rfn.site'); } catch { /* storage is optional */ }
+    try { message = await onRefresh(); }
+    catch (err) { message = '刷新失败，' + err.message; }
+    finally {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+    if (message) {
+      clearTimeout(timeout);
+      $('.refresh-status')?.remove();
+      const status = el('div',{class:'refresh-status',role:'status'},message);
+      document.body.append(status);
+      timeout = setTimeout(()=>status.remove(),3500);
+    }
+  };
+  return button;
+}
 
 export function readPreference(key) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -74,7 +108,8 @@ export function loadSite() {
   if (sitePromise) return sitePromise;
   if (window.__rfnSiteData) return Promise.resolve(window.__rfnSiteData);
   try {
-    const cached = JSON.parse(sessionStorage.getItem('rfn.site') || 'null');
+    const workspace = ['admin','editor'].includes(document.body.dataset.page);
+    const cached = !workspace && JSON.parse(sessionStorage.getItem('rfn.site') || 'null');
     if (cached?.d && (cached.d.user || cached.d.admin) && Date.now() - cached.t < 60_000) {
       window.__rfnSiteData = cached.d;
       return Promise.resolve(cached.d);

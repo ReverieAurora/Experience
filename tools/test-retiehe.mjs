@@ -129,7 +129,7 @@ test('review endpoints enforce owner boundaries and publish only through the doc
 
   const submit = await readFile(join(out, 'editor/submissions.node.js'), 'utf8');
   const articlePath = 'content/resources/test-review-teamtwo.json';
-  const entry = { title: 'Review integration test', url: 'https://example.org', body: '# Full body', tags: [] };
+  const entry = { title: 'Review integration test', pinned: true, url: 'https://example.org', body: '# Full body', tags: [] };
   const created = createResponse();
   await runRoute(submit, { method: 'POST', body: { path: articlePath, entry, baseSha: '' }, cookies: { '__Host-fn_session': member }, headers: { origin: env.PUBLIC_URL } }, created);
   assert.equal(created.statusCode, 201, created.body);
@@ -152,6 +152,8 @@ test('review endpoints enforce owner boundaries and publish only through the doc
       : { ok: false, status: 404, json: async () => ({}) };
     if (url.endsWith(`/contents/docs/${articlePath}`) && options.method === 'PUT') {
       putPath = url;
+      const published = JSON.parse(Buffer.from(JSON.parse(options.body).content,'base64').toString());
+      assert.equal(Object.hasOwn(published,'pinned'),false,'Member submissions cannot set pin status');
       assert.equal(JSON.parse(options.body).branch, 'feature/retiehe-compatible');
       publishedSha = 'blob-sha-after-publish';
       return { ok: true, status: 201, json: async () => ({ content: { sha: publishedSha } }) };

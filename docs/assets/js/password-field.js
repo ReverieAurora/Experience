@@ -1,4 +1,6 @@
-import { el, svg } from './core.js';
+import { el, svg, pageRefresh } from './core.js';
+
+document.querySelector('.login-card')?.prepend(pageRefresh());
 
 const eye = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
   <path d="M2 12s3.5-6.5 10-6.5 10 6.5 10 6.5-3.5 6.5-10 6.5S2 12 2 12Z"/>

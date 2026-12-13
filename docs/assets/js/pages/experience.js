@@ -4,7 +4,13 @@ import { entryRow } from '../entries.js';
 
 import { counts as loadCounts } from '../reactions.js';
 
-initShell('experience');
+initShell('experience', () => {
+  if (state && index) {
+    const query = serialize(state);
+    history.replaceState({sortId,opened:[...expandedExperienceNav],top:scrollY},'',location.pathname + (query ? '?' + query : ''));
+  }
+  location.reload();
+});
 
 const decimal = /^-?(?:\d+\.?\d*|\.\d+)$/;
 // Links shared before numeric tags existed used ?kvMin=…; map them onto the tags they became.
@@ -501,8 +507,9 @@ try {
   state = parse(location.search);
   let restore;
   try {
-    const saved = JSON.parse(sessionStorage.getItem('rfn.return'));
-    if (saved?.back === serialize(state) && document.referrer.includes('/record.html')) {
+    const refresh = Array.isArray(history.state?.opened) ? history.state : null;
+    const saved = refresh || JSON.parse(sessionStorage.getItem('rfn.return'));
+    if (refresh || (saved?.back === serialize(state) && document.referrer.includes('/record.html'))) {
       restore = saved;
       saved.opened.forEach(k => expandedExperienceNav.add(k));
       sortId = saved.sortId;

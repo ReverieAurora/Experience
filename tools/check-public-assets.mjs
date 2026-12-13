@@ -120,6 +120,8 @@ async function checkBrowser() {
         }
         const timing = await command('Runtime.evaluate',{expression:'JSON.stringify({readyMs:Math.round(performance.now()),requests:performance.getEntriesByType("resource").length,indexRequests:performance.getEntriesByType("resource").filter(r=>r.name.includes("/data/index.node.js")).length})'});
         console.log(path,timing.result.value);
+        const refresh = await command('Runtime.evaluate',{expression:"document.querySelectorAll('.site-header button.page-refresh').length"});
+        assert.equal(refresh.result.value,1,path+' should have one page refresh button');
         if (['/experience.html','/projects.html','/resources.html'].includes(path)) {
           const fullWidth = await command('Runtime.evaluate',{expression:'(' + function checkRows() {
             const list = document.querySelector('.browse [data-layout=list]');
