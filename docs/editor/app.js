@@ -1,6 +1,6 @@
 import { contentChanged } from '../assets/js/archive.js';
 import { renderEditor } from '../../frontend/workspaces';
-import { includeInlineOption, inlineOptionName, validArticleOption } from '../assets/js/article-options.js';
+import { includeInlineOption, inlineOptionName, validArticleOption, articleDirections } from '../assets/js/article-options.js';
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
 import { blockEditor, composeTemplate } from './template-blocks.js';
@@ -968,6 +968,7 @@ function viewEdit() {
     try {
       statusEl.textContent = '\u4fdd\u5b58\u4e2d\u2026'; statusEl.className = 'ed-status';
       if (!e.title?.trim()) throw new Error('请填写标题。');
+      if (type === 'experience' && !articleDirections(e,state.taxonomy).length) throw new Error('请至少选择一个方向。');
       if (type === 'experience' && (!catById(e.category) || !typeName(e.experienceType))) throw new Error('请选择完整分类。');
       if (form.querySelector('.optional-setting select:required:invalid'))
         throw new Error('请为已开启的栏目选择或新增条目，也可以关闭栏目。');
@@ -1000,10 +1001,9 @@ function viewEdit() {
         const position = rows.findIndex((item) => item.path === path);
         const item = { ...rows[position], ...e, path, id: path.split('/').at(-1).slice(0, -5) };
         if (type === 'experience') {
-          item.directionId = catById(e.category)?.direction;
           item.directions = directionNames(e);
-          item.direction = item.directions[0];
-          item.directionIds = [...new Set([item.directionId, ...(e.extraDirectionIds || [])])];
+          item.directionIds = [...e.directionIds];
+
         }
         if (position === -1) rows.unshift(item);
         else rows[position] = item;
@@ -1385,8 +1385,8 @@ function viewSiteSettings() {
       }
       for (const row of state.index.experience) {
         const cat = taxo.categories.find(c => c.id === row.category);
-        if (row.extraDirectionIds?.some(id => !taxo.directions.some(d => d.id === id)))
-          throw new Error('以下文章仍在使用被移除的交叉方向：' + row.title);
+        if (row.directionIds?.some(id => !taxo.directions.some(d => d.id === id)))
+          throw new Error('以下文章仍在使用被移除的方向：' + row.title);
         if (!cat || !taxo.experienceTypes.some(t => t.id === row.experienceType) ||
           !validArticleOption(row.function,cat.functions) || !validArticleOption(row.evidence,taxo.evidence)) throw new Error('以下文章仍在使用被移除的分类、类型、功能或验证方法：' + row.title);
       }
@@ -1694,7 +1694,7 @@ function experienceLibrary(items) {
   }
   tree.append(branch('全部经验'), ...state.taxonomy.experienceTypes.map(t =>
     branch(t.name,t.id,'','',state.taxonomy.directions.map(d =>
-      branch(d.name,t.id,d.name,'',state.taxonomy.categories.filter(c => c.direction === d.id)
+      branch(d.name,t.id,d.name,'',state.taxonomy.categories.filter(c => c.direction === d.id || items.some(i => i.experienceType===t.id && i.category===c.id && i.directionIds?.includes(d.id)))
         .map(c => branch(c.name,t.id,d.name,c.id)))))));
   refresh();
   return el('div',{class:'library'},el('details',{open:innerWidth>760},el('summary',{},'类型与方向'),tree),
@@ -1702,9 +1702,8 @@ function experienceLibrary(items) {
 }
 
 function directionNames(entry) {
-  const cat = catById(entry.category);
-  const extras = (entry.extraDirectionIds || []).filter(id => id !== cat?.direction);
-  return [cat?.group, ...extras.map(id => state.taxonomy.directions.find(d => d.id === id)?.name)].filter(Boolean);
+  const selected = articleDirections(entry,state.taxonomy);
+  return state.taxonomy.directions.filter(d=>selected.includes(d.id)).map(d=>d.name);
 }
 
 // Keep unpublished additions within this writing session. Published choices come from the index.
@@ -1769,8 +1768,8 @@ function classification(entry, editing) {
   const cats = state.taxonomy.categories;
   const directions = state.taxonomy.directions;
   const opts = items => items.map(i => [i.id,i.name]);
-  let dir = catById(entry.category)?.direction || directions.find(d => d.name === scope.group)?.id || '';
-  if (entry.extraDirectionIds) entry.extraDirectionIds = [...new Set(entry.extraDirectionIds)].filter(id => id !== dir);
+  entry.directionIds = articleDirections(entry,state.taxonomy);
+  delete entry.extraDirectionIds;
   function choose(list, value, change) {
     const s = select_([['','请选择'],...opts(list)],value,change);
     if (!editing) s.addEventListener('change', () => { state.dirty = false; });
@@ -1791,31 +1790,19 @@ function classification(entry, editing) {
     updatePath();
     box.replaceChildren(
       field('经验类型',choose(types,entry.experienceType,v => { entry.experienceType = v; updatePath(); })),
-      field('主方向',choose(directions,dir,v => {
-        if (entry.extraDirectionIds?.includes(v)) {
-          entry.extraDirectionIds = entry.extraDirectionIds.filter(id => id !== v);
-          if (dir) entry.extraDirectionIds.push(dir);
-        }
-        dir = v;
-        category('');
-      })),
-      field('具体分类',choose(cats.filter(c => c.direction === dir),entry.category,category)));
-    if (dir && directions.length > 1) {
-      const buttons = directions.filter(d => d.id !== dir).map(d => {
-        const button = el('button',{type:'button', class:'chip', 'aria-pressed':String(!!entry.extraDirectionIds?.includes(d.id)),
-          onclick: () => {
-            const selected = new Set(entry.extraDirectionIds);
+      field('方向（可多选）', el('div',{class:'chips',role:'group','aria-label':'文章方向'},
+        directions.map(d => el('button',{
+          type:'button',class:'chip','aria-pressed':String(entry.directionIds.includes(d.id)),
+          onclick(event) {
+            const selected = new Set(entry.directionIds);
             if (!selected.delete(d.id)) selected.add(d.id);
-            entry.extraDirectionIds = [...selected];
-            button.setAttribute('aria-pressed', String(selected.has(d.id)));
+            entry.directionIds = directions.filter(item=>selected.has(item.id)).map(item=>item.id);
+            event.currentTarget.setAttribute('aria-pressed',String(selected.has(d.id)));
             if (editing) state.dirty = true;
             updatePath();
-          }}, d.name);
-        return button;
-      });
-      box.append(field('交叉方向（可多选）', el('div',{class:'chips',role:'group','aria-label':'交叉方向'},buttons),
-        '文章也会出现在所选方向下，具体分类和功能由主方向决定。'));
-    }
+          }
+        },d.name))), '至少选择一个方向，读者可从任一所选方向找到文章。'),
+      field('具体分类',choose(cats,entry.category,category)));
     if (editing && cat) box.append(optionalSetting(entry,'function',cat.functionLabel || '功能',cat.functions));
   }
   draw();
@@ -1823,13 +1810,14 @@ function classification(entry, editing) {
 }
 
 function newExperience(cat, draft) {
-  const entry = { experienceType:scope.type, category:cat?.id || '' };
+  const initial = state.taxonomy.directions.find(d=>d.name===scope.group)?.id || cat?.direction;
+  const entry = { experienceType:scope.type, category:cat?.id || '', directionIds:initial?[initial]:[] };
   const modal = el('dialog',{class:'tpl-modal tpl-overlay experience-dialog','aria-label':draft ? '导入 Markdown' : '新建经验'});
   const error = el('p',{role:'alert'});
   const picker = draft ? null : templatePicker('experience');
   const confirm = el('button',{class:'btn',onclick:async () => {
     const selected = catById(entry.category);
-    if (!selected || !typeName(entry.experienceType)) { error.textContent = '请先选择经验类型、方向和分类'; return; }
+    if (!entry.directionIds.length || !selected || !typeName(entry.experienceType)) { error.textContent = '请先选择经验类型、方向和分类'; return; }
     confirm.disabled = true;
     const values = draft || await picker.values();
     confirm.disabled = false;
@@ -1837,7 +1825,7 @@ function newExperience(cat, draft) {
     const outline = outlines[entry.experienceType] || [];
     modal.close();
     createFromTemplate('experience',selected,{body:outline.map(h => '## '+h+'\n\n').join(''),...values,
-      experienceType:entry.experienceType, category:selected.id, extraDirectionIds:entry.extraDirectionIds || []});
+      experienceType:entry.experienceType, category:selected.id, directionIds:[...entry.directionIds]});
   }},draft ? '导入' : '开始写作');
   modal.append(el('h2',{},draft ? '导入 Markdown' : '新建经验'),classification(entry,false),
     draft ? el('p',{},draft.title) : picker.node,error,
@@ -1866,7 +1854,7 @@ function handleEntryLink() {
     const cat = catById(params.get('category') || match?.[1]?.replace(/^experience-/, ''));
     scope.type = params.get('type') || '';
     scope.category = cat?.id || '';
-    scope.group = cat?.group || params.get('group') || '';
+    scope.group = params.get('group') || '';
     if (['projects','resources'].includes(match?.[1])) state.category = match[1];
     render();
     if (match) return openNew(cat);

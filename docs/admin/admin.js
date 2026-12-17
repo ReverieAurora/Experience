@@ -104,9 +104,9 @@ async function loadStats() {
       ),
       el('h3', { class: 'panel-sub' }, '经验类型分布'),
       el('dl', { class: 'status-list' }, ...[...typeCounts.entries()].map(([name, count]) => el('div', {}, el('dt', {}, name), el('dd', {}, count + ' 篇')))),
-      el('h3',{class:'panel-sub'},'经验方向分布（含交叉方向）'),
+      el('h3',{class:'panel-sub'},'经验方向分布（多选分别计数）'),
       el('dl',{class:'status-list'},index.taxonomy.directions.map(dir => el('div',{},
-        el('dt',{},dir.name),el('dd',{},index.experience.filter(e => (e.directionIds || [e.directionId]).includes(dir.id)).length+' 篇')))),
+        el('dt',{},dir.name),el('dd',{},index.experience.filter(e => e.directionIds.includes(dir.id)).length+' 篇')))),
       el('h3', { class: 'panel-sub' }, '贡献排名（经验篇数）'),
       el('dl', { class: 'status-list' },
         ...authorRows.map(([author, count]) =>

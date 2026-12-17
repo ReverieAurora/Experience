@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, relative, sep } from 'node:path';
-import { validArticleOption } from '../docs/assets/js/article-options.js';
+import { validArticleOption, articleDirections } from '../docs/assets/js/article-options.js';
 import { buildIndex, docsRoot, listJson } from './build.mjs';
 import { frontend } from './frontend.mjs';
 const scripts = await frontend();
@@ -195,11 +195,12 @@ createServer(async (request, response) => {
         const cat = taxonomy.categories.find(c => c.id === (body.entry?.category || folder));
         if (!validArticleOption(body.entry?.function, cat?.functions) || !validArticleOption(body.entry?.evidence, taxonomy.evidence))
           return sendJson(response,{error:'请检查功能或验证方法。'},409);
-        const extras = body.entry?.extraDirectionIds;
-        if (extras !== undefined && (!Array.isArray(extras) || extras.some(id => !taxonomy.directions.some(d => d.id === id))))
-          return sendJson(response,{error:'交叉方向已更新，请重新选择。'},409);
         if (!cat || (!base && cat.id !== folder) || (body.entry?.experienceType && !taxonomy.experienceTypes.some(t => t.id === body.entry.experienceType)))
           return sendJson(response,{error:'经验类型或分类已更新，请重新选择。'},409);
+        body.entry.category = cat.id;
+        body.entry.directionIds = articleDirections(body.entry,taxonomy);
+        if (!body.entry.directionIds.length) return sendJson(response,{error:'请至少选择一个有效方向。'},409);
+        delete body.entry.extraDirectionIds;
       }
       const currentSha = base ? createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${base.length}\0`), base])).digest('hex') : '';
       if ((body.baseSha || '') !== currentSha) return sendJson(response, { error: '文章版本已变化，请刷新后重试。' }, 409);

@@ -83,8 +83,10 @@ async function createSubmission({ user, path, entry, baseSha, baseEntry, index }
     if (!category || !validArticleOption(entry.function, category.functions) || !validArticleOption(entry.evidence, index.taxonomy.evidence)) {
       throw submissionError('分类、功能或验证方法已更新，请刷新编辑器后重试。', 409);
     }
-    if (!validExtraDirections(entry, index.taxonomy)) throw submissionError('交叉方向已更新，请重新选择。', 409);
     entry.category = category.id;
+    entry.directionIds = articleDirections(entry,index.taxonomy);
+    if (!entry.directionIds.length) throw submissionError('请至少选择一个有效方向。',409);
+    delete entry.extraDirectionIds;
   }
   for (const key of ['pinned', 'sample']) {
     if (baseEntry && Object.prototype.hasOwnProperty.call(baseEntry, key)) entry[key] = baseEntry[key];
@@ -110,8 +112,4 @@ async function createSubmission({ user, path, entry, baseSha, baseEntry, index }
   }
   await saveSubmission(item);
   return reviewSummary(item);
-}
-
-function validExtraDirections({ extraDirectionIds = [] }, taxonomy) {
-  return Array.isArray(extraDirectionIds) && extraDirectionIds.every(id => taxonomy.directions.some(d => d.id === id));
 }

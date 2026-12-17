@@ -39,7 +39,7 @@ function parse(search) {
   const cat = findCategory(index, params.get('category'));
   const typeId = params.get('type') || '';
   const experienceType = index.taxonomy.experienceTypes?.some((item) => item.id === typeId) ? typeId : '';
-  let group = cat?.group || params.get('group') || null;
+  let group = params.get('group') || null;
   const direction = params.get('direction');
   if (!group && direction) group = index.taxonomy.directions.find(d => d.id === direction)?.name || findCategory(index,direction)?.group || null;
   if (group && !index.taxonomy.directions.some((item) => item.name === group)) group = null;
@@ -78,7 +78,7 @@ function serialize(s) {
   const params = new URLSearchParams();
   if (s.experienceType) params.set('type', s.experienceType);
   if (s.category) params.set('category', s.category);
-  else if (s.group) params.set('group', s.group);
+  if (s.group) params.set('group', s.group);
   if (s.function) params.set('function', s.function);
   for (const tag of s.tags) params.append('tag', tag);
   if (s.evidence) params.set('evidence', s.evidence);
@@ -104,8 +104,7 @@ function commit(push = false) {
 // ---------- filtering ----------
 const scoped = () => index.experience.filter((entry) => {
   if (state.experienceType && entry.experienceType !== state.experienceType) return false;
-  return state.category ? entry.category === state.category
-    : !state.group || (entry.directions || [entry.direction]).includes(state.group);
+  return (!state.category || entry.category === state.category) && (!state.group || entry.directions.includes(state.group));
 });
 
 function rangeProblem() {
@@ -125,7 +124,7 @@ function matches(entry, words) {
     if (!searchFields.has(entry)) {
       searchFields.set(entry,{
         tags:new Set(entry.tags.map(lower)),
-        text:lower([entry.title,entry.summary,entry.author,entry.text,...(entry.directions || [entry.direction]),...entry.tags].join(' ')),
+        text:lower([entry.title,entry.summary,entry.author,entry.text,...entry.directions,...entry.tags].join(' ')),
       });
     }
     const fields = searchFields.get(entry);
@@ -187,21 +186,23 @@ function experienceTypeNav() {
   const typeNodes = types.map((type) => {
     const entries = index.experience.filter((entry) => entry.experienceType === type.id);
     const directionNodes = directions.map((direction) => {
-      const categories = index.taxonomy.categories.filter((cat) => cat.direction === direction.id || (!cat.direction && cat.group === direction.name));
+      const matches = entries.filter(entry => entry.directionIds.includes(direction.id));
+      const categories = index.taxonomy.categories.filter(cat =>
+        cat.direction === direction.id || matches.some(entry=>entry.category===cat.id));
       const categoryLinks = categories.map((cat) => {
-        const count = entries.filter((entry) => entry.category === cat.id).length;
-        const params = new URLSearchParams({ type: type.id, category: cat.id });
+        const count = matches.filter(entry => entry.category === cat.id).length;
+        const params = new URLSearchParams({ type: type.id, group:direction.name, category: cat.id });
         const link = el('a', { href: `./experience.html?${params}`,
-          'aria-current': state.experienceType === type.id && state.category === cat.id ? 'page' : null,
+          'aria-current': state.experienceType === type.id && state.group === direction.name && state.category === cat.id ? 'page' : null,
         }, el('span', {}, cat.name), el('span', { class: 'count' }, count));
         link.addEventListener('click', (event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
-          navigate({ experienceType: type.id, category: cat.id, group: null });
+          navigate({ experienceType: type.id, category: cat.id, group: direction.name });
         });
         return link;
       });
-      const count = entries.filter((entry) => (entry.directions || [entry.direction]).includes(direction.name)).length;
+      const count = matches.length;
       return parentCategory(`direction-${type.id}-${direction.id}`, direction.name, count,
         state.experienceType === type.id && !state.category && state.group === direction.name,
         () => navigate({ experienceType: type.id, category: null, group: direction.name }), categoryLinks);
@@ -435,15 +436,15 @@ function render(reorder = false) {
   else syncers.forEach((sync) => sync());
 
   const typeName = index.taxonomy.experienceTypes?.find((item) => item.id === state.experienceType)?.name;
-  const path = [typeName,cat?.group || state.group,cat?.name].filter(Boolean);
+  const path = [typeName,state.group,cat?.name].filter(Boolean);
   const title = cat ? cat.name : (state.group || typeName || '经验分享');
   $('#page-title').textContent = title;
-  $('#scope-kicker').lastChild.textContent = cat ? ` 经验分享 · ${cat.group}` : (typeName ? ` 经验分享 · ${typeName}` : ' 经验分享');
+  $('#scope-kicker').lastChild.textContent = cat && state.group ? ` 经验分享 · ${state.group}` : (typeName ? ` 经验分享 · ${typeName}` : ' 经验分享');
   document.title = `${title === '经验分享' ? title : `${title} · 经验分享`} · 机你太美`;
   const filters = new URLSearchParams();
   if (state.experienceType) filters.set('type', state.experienceType);
   if (cat) filters.set('category', cat.id);
-  else if (state.group) filters.set('group', state.group);
+  if (state.group) filters.set('group', state.group);
   $('#write-link').href = filters.size ? './editor/?' + filters : './editor/';
 
   const write = $('.write-btn');

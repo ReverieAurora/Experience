@@ -11,4 +11,4 @@
 
 沿用站点的黑白灰、队徽和现有排版。借鉴 [Oil UX](https://github.com/oil-oil/oil-ui/tree/main/skills/oil-ux) 的中断恢复原则，栏目切换保留筛选，阅读返回恢复位置，读取失败可原位重试。选中反馈在控件上完成，正文不再重复整页淡入。
 
-列表与网格使用 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass/tree/eb79ea775ff7f099145a2731c4468dc756337fbf/src/components/liquid-glass) 的 GlassTabs 和关联源码，许可见 glass/LICENSE。引擎创建 WebGL2 上下文时要求无明显性能风险，减少动态效果或强制色彩模式下禁用透镜。Tailwind 只扫描该组件，不引入全局重置。其他玻璃表面继续使用 tools/glass 中的现有适配。
+列表与网格使用 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass/tree/eb79ea775ff7f099145a2731c4468dc756337fbf/src/components/liquid-glass) 的 GlassTabs 和关联源码，许可见 glass/LICENSE。引擎创建 WebGL2 上下文时要求无明显性能风险，减少动态效果或强制色彩模式下禁用透镜。半透明选中色与轨道底色混合后传入着色器，动画结束隐藏画布。Tailwind 只扫描该组件，不引入全局重置。其他玻璃表面继续使用 tools/glass 中的现有适配。

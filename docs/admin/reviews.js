@@ -1,6 +1,6 @@
 import { contentChanged } from '../assets/js/archive.js';
 import { loadIndex } from '../assets/js/archive.js';
-import { inlineOptionName } from '../assets/js/article-options.js';
+import { inlineOptionName, articleDirections } from '../assets/js/article-options.js';
 import { $, el } from '../assets/js/core.js';
 
 const TOKEN_KEY = 'rfn.gh_token';
@@ -107,10 +107,11 @@ export function initReviews({ localPreview = false }) {
           const cat = taxonomy.categories.find(c => c.id === fields.category);
           const old = experience.find(i => i.path === submission.path);
           const describe = article => {
-            const primary = taxonomy.categories.find(c => c.id === article.category);
-            const extras = (article.extraDirectionIds || []).map(id => taxonomy.directions.find(d => d.id === id)?.name || id);
+            const category = taxonomy.categories.find(c => c.id === article.category);
+            const ids = articleDirections(article,taxonomy);
+            const names = taxonomy.directions.filter(d => ids.includes(d.id)).map(d => d.name);
             return [taxonomy.experienceTypes.find(t => t.id === article.experienceType)?.name || article.experienceType,
-              primary?.group, primary?.name, extras.length ? '交叉方向 · ' + extras.join('、') : ''].filter(Boolean).join(' / ');
+              names.join('、'),category?.name].filter(Boolean).join(' / ');
           };
           const optionName = (list,id) => list?.find(item=>item.id === id)?.name || inlineOptionName(id) || id || '不显示';
           fields.function = optionName(cat?.functions,fields.function);

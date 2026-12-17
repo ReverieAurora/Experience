@@ -89,7 +89,7 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
   const { index } = await buildIndex();
   assert.deepEqual(index.taxonomy.experienceTypes.map(item => item.name), ['选型经验', '踩坑经验', '实操经验']);
   assert.ok(index.experience.every(item => ['selection', 'pitfall', 'practice'].includes(item.experienceType)));
-  assert.ok(index.experience.every(item => ['机械', '控制', '硬件', '视觉'].includes(item.direction)));
+  assert.ok(index.experience.every(item => item.directions.length > 0 && item.directions.every(name=>['机械', '控制', '硬件', '视觉'].includes(name))));
   assert.doesNotMatch(bundle, /sourceMappingURL/); // standalone bundle, no imported site tree
 });
 
@@ -525,10 +525,12 @@ test('batch totals survive retries, preserve old throws and reject invalid sizes
 test('new experience submissions require a valid type and matching category', async () => {
   const source = await readFile(join(out,'editor/submissions.node.js'),'utf8');
   const token = await (await signingFns()).signToken({gh:'teamtwo',aud:'__Host-fn_session',e:Date.now()+60000},secret);
-  for (const [experienceType,category,status,extraDirectionIds] of [['missing','motor',409],['pitfall','hardware',409],['practice','motor',409,['unknown']],['practice','motor',409,'control'],['practice','motor',201,['control']]]) {
+  for (const [experienceType,category,status,extraDirectionIds,directionIds] of [['missing','motor',409],['pitfall','hardware',409],['practice','motor',409,['unknown']],['practice','motor',409,'control'],['practice','motor',201,['control']],
+    ['practice','motor',409,undefined,[]],['practice','motor',409,undefined,['unknown']],
+    ['practice','motor',409,undefined,'control'],['practice','motor',201,undefined,['vision','hardware']]]) {
     const res = createResponse();
     await runRoute(source,{method:'POST',query:{},cookies:{'__Host-fn_session':token},headers:{origin:env.PUBLIC_URL},
-      body:{path:'content/experience/motor/test-practice.json',entry:{title:'实操',experienceType,category,extraDirectionIds,body:'测试'}}},res);
+      body:{path:'content/experience/motor/test-practice-'+(directionIds===undefined?'legacy':'multi')+'.json',entry:{title:'实操',experienceType,category,extraDirectionIds,directionIds,body:'测试'}}},res);
     assert.equal(res.statusCode,status,res.body);
   }
 });

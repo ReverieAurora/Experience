@@ -1,4 +1,4 @@
-import { includeInlineOption, validArticleOption } from '../docs/assets/js/article-options.js';
+import { includeInlineOption, validArticleOption, articleDirections } from '../docs/assets/js/article-options.js';
 // Builds docs/data/index.json from docs/content/**. Zero dependencies.
 // Usage: node tools/build.mjs
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
@@ -139,11 +139,8 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
       category.functions ||= [];
       includeInlineOption(category.functions, data.function);
       includeInlineOption(taxonomy.evidence, data.evidence);
-      const directionId = category.direction || [...directions.values()].find(d => d.name === category.group)?.id;
-      const { extraDirectionIds = [] } = data;
-      if (!directions.has(directionId) || !Array.isArray(extraDirectionIds) || extraDirectionIds.some(id => !directions.has(id)))
-        throw new Error(file + ' 文章方向无效');
-      const directionIds = [...new Set([directionId, ...extraDirectionIds])];
+      const directionIds = articleDirections({...data,category:category.id}, taxonomy);
+      if (!directionIds.length) throw new Error(file + ' 文章至少需要一个有效方向');
       if (!validArticleOption(data.function, category.functions)) warn(file, `功能 "${data.function}" 不在「${category.name}」的分类配置中`);
       if (!validArticleOption(data.evidence, taxonomy.evidence)) warn(file, `验证程度 "${data.evidence}" 未定义`);
       const experienceType = text(data.experienceType) || defaultExperienceType;
@@ -154,9 +151,6 @@ export async function buildIndex({ readContent = readJson, listContent = listJso
         id: entry.id,
         path: entry.path,
         category: category.id,
-        direction: directions.get(directionId).name,
-        directionId,
-        extraDirectionIds: directionIds.slice(1),
         directionIds,
         directions: directionIds.map(id => directions.get(id).name),
         experienceType: experienceTypes.has(text(data.experienceType)) ? text(data.experienceType) : defaultExperienceType,
