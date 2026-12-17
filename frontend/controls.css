@@ -2,11 +2,39 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./glass/glass-tabs.tsx";
 @custom-variant dark (&:where([data-theme=night], [data-theme=night] *));
-#layout .layout-tabs { background:var(--glass-solid); box-shadow:var(--glass-inset),var(--glass-shadow); }
-.layout-tabs [role=radio] { border:0; background:none; width:38px; height:34px; padding:0; color:var(--muted); }
-.layout-tabs [aria-checked=true] { color:var(--ink) }
+#layout .layout-tabs {
+  --tab-gap:4px;
+  padding:var(--tab-gap);
+  gap:var(--tab-gap);
+  background:var(--glass-solid);
+  box-shadow:var(--glass-inset),var(--glass-shadow);
+}
+#layout .layout-tabs [role=radio] {
+  border:0;
+  background:none;
+  width:36px;
+  height:34px;
+  padding:0;
+  color:var(--muted);
+  transition:color 120ms ease-out;
+}
+#layout .layout-tabs [aria-checked=true] { color:var(--ink) }
 .layout-tabs svg { width:16px; height:16px }
-/* Never leave a stale WebGL frame on top of the resting selection. */
-.layout-tabs:not([data-glass-moving]) > canvas { visibility:hidden }
-.selected-lens { background:var(--lg-dim); box-shadow:var(--glass-inset); }
-@media (pointer:coarse){.layout-tabs [role=radio]{width:44px;height:40px}}
+/* Two equal buttons. Move only the background, never a snapshot of the icons. */
+.layout-tabs .selected-lens {
+  position:absolute;
+  pointer-events:none;
+  inset:var(--tab-gap) auto var(--tab-gap) var(--tab-gap);
+  width:calc((100% - 3 * var(--tab-gap)) / 2);
+  border-radius:999px;
+  background:var(--lg-dim);
+  box-shadow:var(--glass-inset);
+  transform:translateX(0);
+}
+.layout-tabs .selected-lens[data-view=list] { transform:translateX(calc(100% + var(--tab-gap))) }
+@media (prefers-reduced-motion:no-preference) {
+  .layout-tabs .selected-lens { transition:transform 180ms cubic-bezier(.22,.8,.28,1) }
+}
+@media (pointer:coarse) {
+  #layout .layout-tabs [role=radio] { width:44px; height:40px }
+}

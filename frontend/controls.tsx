@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GlassTabs } from './glass/glass-tabs'
-import { readPreference,savePreference,reducedMotion } from '../docs/assets/js/core.js'
+import { readPreference,savePreference } from '../docs/assets/js/core.js'
 import css from './controls.css?inline'
 
 const style = document.createElement('style')
@@ -15,11 +15,11 @@ export function Layout(){
   const collection = document.querySelector<HTMLElement>('#results,#project-list,#resource-list')!
   const [view,setView]=useState(collection.dataset.layout || 'list')
   return <GlassTabs aria-label="排列方式" value={view} options={options} className="layout-tabs"
-    highlightClassName="selected-lens" onValueChange={next=>{
+    indicator={<span aria-hidden="true" data-view={view} className="selected-lens"/>}
+    onValueChange={next=>{
       collection.dataset.layout=next
       setView(next)
       savePreference('robotics-field-notes.layout.'+collection.id,next)
-      if(!reducedMotion.matches) collection.animate([{opacity:.6,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:180})
     }}/>
 }
 export function initLayout(collection:HTMLElement) {

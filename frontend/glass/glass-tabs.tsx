@@ -1,6 +1,6 @@
 'use client'
 
-// GlassTabs — a segmented control whose selection slides as a liquid glass lens.
+// GlassTabs — a segmented control with a customizable glass selection.
 //
 //   const [view, setView] = useState('week')
 //   <GlassTabs
@@ -13,12 +13,10 @@
 // Behaviour comes from UI SDK's segmented control: a radiogroup with one tab stop, arrow
 // keys that move the selection, and a hidden radio per option so `name` submits with a
 // form. Needs @ui-sdk/core and @ui-sdk/react. Colours come from the classes below:
-// change `highlightClassName` to recolour the lens. COPY VERBATIM. MIT.
+// change `highlightClassName` to recolour the lens. Adapted for a persistent indicator. MIT.
 
 import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import type { ReactNode } from 'react'
-
-import { GlassLens } from './glass-lens'
 
 export type GlassTabOption<T extends string> = { value: T; label: ReactNode; icon?: ReactNode; 'aria-label'?: string }
 
@@ -34,6 +32,8 @@ export type GlassTabsProps<T extends string> = {
   size?: 'sm' | 'md' | 'lg'
   /** Classes of the selected (resting) pill; its background colour is the lens colour. */
   highlightClassName?: string
+  /** Optional persistent indicator in place of a per-option highlight. */
+  indicator?: ReactNode
   className?: string
 }
 
@@ -58,6 +58,7 @@ export function GlassTabs<T extends string>({
   name,
   size = 'md',
   highlightClassName = 'bg-white dark:bg-neutral-700',
+  indicator,
   className = '',
   ...aria
 }: GlassTabsProps<T>) {
@@ -75,7 +76,7 @@ export function GlassTabs<T extends string>({
       data-glass-host=""
       className={`relative isolate inline-flex ${vertical ? 'flex-col items-stretch' : 'items-center'} gap-1 ${corners} bg-black/[0.05] p-1 dark:bg-white/[0.08] ${className}`}
     >
-      <GlassLens value={value} orientation={orientation} />
+      {indicator}
       {options.map((o) => {
         const selected = o.value === value
         return (
@@ -89,7 +90,7 @@ export function GlassTabs<T extends string>({
                 : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
             }`}
           >
-            {selected && (
+            {indicator == null && selected && (
               <span
                 aria-hidden
                 data-glass-highlight=""

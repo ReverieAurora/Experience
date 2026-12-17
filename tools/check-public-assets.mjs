@@ -220,6 +220,13 @@ async function checkBrowser() {
             grid.click();
             await new Promise(resolve=>setTimeout(resolve,100));
             if (!document.querySelector('#resource-list[data-layout=grid]')) return 'grid toggle failed';
+            const list=document.querySelector('#layout [aria-label="列表"]');
+            list.click();
+            await new Promise(resolve=>setTimeout(resolve,300));
+            const pill=document.querySelector('#layout .selected-lens');
+            if (!pill || pill.getAnimations().length || list.getAttribute('aria-checked')!=='true') return 'layout selection did not settle';
+            const bounds=pill.getBoundingClientRect(), target=list.getBoundingClientRect();
+            if (Math.abs(bounds.left-target.left)>1 || Math.abs(bounds.width-target.width)>1) return 'misaligned layout selection';
             return requests()-before;
           }.toString() + ')()'});
           assert.equal(navigation.result?.value,0,navigation.exceptionDetails?.exception?.description || 'section switches should reuse the index');
