@@ -2,7 +2,7 @@
 // config into each handler so execution doesn't depend on importing large site trees.
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { build as esbuild } from 'esbuild';
+import { frontend } from './frontend.mjs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIndex, docsRoot } from './build.mjs';
@@ -106,27 +106,12 @@ const reviewHandlers = new Set(['editor-read', 'editor-submissions', 'admin-subm
 const source = await Promise.all(Object.entries(outputs).map(async ([target, handler]) => [target,
   `// Generated for Retiehe. Contains secrets.\nconst config = ${JSON.stringify(config)};\n${crypto}\n${passwordHandlers.has(handler) ? kdf : ''}\n${accounts}\n${reviewHandlers.has(handler) ? articleOptions.replace(/^export /gm, '') + '\n' + submissions : ''}\n${handler === 'api/admin/users/import.node' ? accountsImport : ''}\n// Runtime helpers\n${runtime}\n${setups[handler] || ''}\n${await read(`tools/retiehe/functions/${handler}.js`)}`,
 ]));
-const adminBundle = await esbuild({
-  entryPoints: [resolve(root, 'docs/admin/admin.js')],
-  bundle: true,
-  write: false,
-  platform: 'browser',
-  format: 'iife',
-  target: 'es2020',
-  minify: true,
-  legalComments: 'none',
-});
-// Retiehe can serve each entry module from a different content-hashed CDN URL.
-// Bundle the imports into that file so sibling URLs never depend on the CDN prefix.
-const publicEntries = ['editor/app.js', ...['home','experience','record','collection'].map(name => 'assets/js/pages/'+name+'.js')];
-for (const path of publicEntries) {
-  const bundle = await esbuild({
-    entryPoints:[resolve(docsRoot,path)], bundle:true, write:false, platform:'browser',
-    format:'esm', target:'es2022', minify:true, legalComments:'inline',
-  });
-  source.push([path,bundle.outputFiles[0].text]);
-}
-source.push(['admin/admin-bundle.node.js', `res.setHeader('Content-Type', 'application/javascript; charset=utf-8');\nres.setHeader('Cache-Control', 'no-store');\ndocument.write(${JSON.stringify(adminBundle.outputFiles[0].text)});\n`]);
+const scripts = await frontend();
+const admin = scripts.get('admin/admin-bundle.node.js');
+scripts.delete('admin/admin-bundle.node.js');
+source.push(...scripts);
+source.push(['licenses/liquid-glass.txt',await read('frontend/glass/LICENSE')]);
+source.push(['admin/admin-bundle.node.js', `res.setHeader('Content-Type', 'application/javascript; charset=utf-8');\nres.setHeader('Cache-Control', 'no-store');\ndocument.write(${JSON.stringify(admin)});\n`]);
 source.push(['licenses/noble-hashes.txt', await read('tools/retiehe/vendor/noble-hashes.LICENSE')]);
 // Refuse to overwrite an output directory (including the source tree) or reuse stale assets.
 await mkdir(out, { mode: 0o700 });

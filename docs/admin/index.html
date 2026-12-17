@@ -2,10 +2,6 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <link rel="modulepreload" href="/assets/js/core.js" crossorigin>
-  <link rel="modulepreload" href="/assets/js/password-field.js" crossorigin>
-  <link rel="modulepreload" href="/assets/js/search.js" crossorigin>
-  <link rel="modulepreload" href="/assets/js/shell.js?v=544ff4c" crossorigin>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <title>后台管理 · 机你太美</title>
@@ -15,7 +11,7 @@
   <link rel="stylesheet" href="/assets/css/site.css">
   <script type="module" src="/assets/js/password-field.js"></script>
   <link rel="stylesheet" href="/admin/admin.css">
-  <link rel="preload" as="script" href="/admin/admin-bundle.node.js?rev=eda1359">
+  <link rel="preload" as="script" href="/admin/admin-bundle.node.js?rev=47bcde1">
   <script>
     (function () {
       var started = false;
@@ -55,7 +51,7 @@
     })();
     (function () {
       var script = document.createElement('script');
-      script.src = new URL('/admin/admin-bundle.node.js?rev=eda1359', location.origin).href;
+      script.src = new URL('/admin/admin-bundle.node.js?rev=47bcde1', location.origin).href;
       script.onerror = function () {
         window.__rfnAdminBoot.fail('后台脚本请求失败：' + script.src);
       };

@@ -1,5 +1,6 @@
+import { loadIndex } from './archive.js';
 // Ctrl/⌘ K command palette over experience, projects and resources.
-import { $, el, svg, icons, loadIndex, loadError, category, recordUrl, safeHttps, terms, highlight } from './core.js';
+import { $, el, svg, icons, loadError, category, recordUrl, safeHttps, terms, highlight } from './core.js';
 
 let dialog;
 let input;
@@ -64,11 +65,10 @@ function open() {
   if (dialog.open) return;
   dialog.showModal();
   input.select();
-  if (!items.length) {
-    results.replaceChildren(el('p', { class: 'hint' }, '正在读取档案…'));
-    loadIndex().then((index) => { items = buildItems(index); render(); })
-      .catch(() => results.replaceChildren(el('p', { class: 'hint' }, loadError)));
-  } else render();
+  if (!items.length) results.replaceChildren(el('p', { class: 'hint' }, '正在读取档案…'));
+  else render();
+  loadIndex().then((index) => { items = buildItems(index); render(); })
+    .catch(() => results.replaceChildren(el('p', { class: 'hint' }, loadError)));
 }
 
 export function initSearch() {

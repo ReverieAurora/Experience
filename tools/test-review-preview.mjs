@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const child = spawn(process.execPath, ['tools/serve.mjs', '0'], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'inherit'] });
 let output = '';
 const origin = await new Promise((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error('preview server did not start')), 10000);
+  const timer = setTimeout(() => reject(new Error('preview server did not start')), 30000);
   child.stdout.on('data', chunk => {
     output += chunk;
     const match = output.match(/本地预览：http:\/\/127\.0\.0\.1:(\d+)/);

@@ -71,7 +71,7 @@ test('build emits syntax-valid standalone endpoints, vendors Vditor and removes 
     const check = spawnSync(process.execPath,['--input-type=module','--check'],{input:await readFile(join(out,path)), encoding:'utf8'});
     assert.equal(check.status,0,path + check.stderr);
   }
-  for (const [file,marker] of [['editor/app.js','alignCenter'],['assets/js/pages/experience.js','rfn.throws.'],['assets/js/pages/record.js','poopBtn']]) {
+  for (const [file,marker] of [['editor/app.js','alignCenter'],['assets/browse.js','rfn.throws.'],['assets/browse.js','poopBtn']]) {
     const script = await readFile(join(out,file),'utf8');
     assert.ok(script.includes(marker),file+' is missing its bundled dependency');
     assert.doesNotMatch(script,/import\s*\(\s*['"]\.\.?\//);
@@ -239,7 +239,7 @@ test('first-load auth and module fetching are deduplicated across the site shell
     const html = await readFile(join(root, 'docs', page), 'utf8');
     assert.equal((html.match(/fetch\(\"\/site\.node\.js\"/g) || []).length, 1, `${page} should start one shared site request`);
     assert.doesNotMatch(html, /fetch\(\"\/auth\/me\.node\.js\"/);
-    assert.match(html, /rel=\"modulepreload\" href=\"\/assets\/js\/core\.js\" crossorigin/);
+    assert.equal(html.split('src="/assets/browse.js"').length,2,page);
   }
   const core = await readFile(join(root, 'docs/assets/js/core.js'), 'utf8');
   assert.match(core, /window\.__rfnSitePromise \|\| fetch/);

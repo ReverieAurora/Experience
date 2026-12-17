@@ -1,12 +1,15 @@
+import { archive, refreshIndex, checkResponse } from '../archive.js';
 import {
-  $, $$, el, category as findCategory, functionName, evidenceBadge, editUrl, formatDate, loadIndex, refreshIndex, loadError,
+  $, $$, el, category as findCategory, functionName, evidenceBadge, editUrl, formatDate, loadError,
   metricText, pad, rangeValues, safeHttps, reducedMotion,
 } from '../core.js';
-import { initShell, reveal } from '../shell.js?v=544ff4c';
+import { initShell, reveal } from '../shell.js';
 import { renderMarkdown } from '../markdown.js';
 import { entryRow } from '../entries.js';
 
+export async function mount({signal, index: initial, saved}) {
 let tocObserver, updateProgress, reaction;
+signal.addEventListener('abort',()=>tocObserver?.disconnect());
 initShell('record',async () => {
   const fresh = await refreshIndex();
   await showRecord(fresh,true);
@@ -36,7 +39,7 @@ function notFound(message = '编号不存在，或这条记录已被移除。') 
 
 async function loadBody(entry) {
   const response = await fetch(`/content.node.js?path=${encodeURIComponent(entry.path)}`, { credentials: 'include', cache: 'no-store', signal:AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  checkResponse(response);
   return response.json();
 }
 
@@ -62,8 +65,8 @@ function trackProgress() {
     const max = document.documentElement.scrollHeight - innerHeight;
     bar.style.setProperty('--progress', max > 0 ? Math.min(1, scrollY / max).toFixed(4) : 0);
   };
-  addEventListener('scroll', update, { passive: true });
-  addEventListener('resize', update, { passive: true });
+  addEventListener('scroll', update, { passive: true, signal });
+  addEventListener('resize', update, { passive: true, signal });
   return update;
 }
 
@@ -182,6 +185,7 @@ function renderProject(index, entry, data) {
 }
 
 async function showRecord(index, refreshing = false) {
+  if (signal.aborted) return;
   const entry = index.byId.get(id);
   if (!entry) {
     tocObserver?.disconnect();
@@ -189,7 +193,11 @@ async function showRecord(index, refreshing = false) {
     notFound();
   }
   else {
-    const data = await loadBody(entry);
+    const data = await archive.fetchQuery({
+      queryKey:['body',entry.path,entry.sha || index.generated || entry.date],
+      queryFn:()=>loadBody(entry), staleTime:refreshing ? 0 : 60_000,
+    });
+    if (signal.aborted) return;
     tocObserver?.disconnect();
     if (entry.category) renderExperience(index, entry, data, refreshing);
     else renderProject(index, entry, data);
@@ -219,8 +227,9 @@ async function showRecord(index, refreshing = false) {
       pre.before(copy);
     }
     if (entry.category && entry.experienceType === 'pitfall') {
-      reaction ||= import('../pitfall.js').then(({ mountReaction }) => mountReaction(article, entry.id));
+      reaction ||= import('../pitfall.js').then(({ mountReaction }) => mountReaction(article, entry.id, signal));
       reaction.then(host=>{ host.hidden = false; }).catch(error=>{
+        if (signal.aborted) return;
         reaction = null;
         console.error('投掷按钮加载失败', error);
       });
@@ -229,6 +238,8 @@ async function showRecord(index, refreshing = false) {
   }
 }
 
-try { await showRecord(await loadIndex()); } catch {
-  notFound(loadError);
+try { await showRecord(initial); } catch {
+  if (!signal.aborted) throw new Error(loadError);
+}
+
 }

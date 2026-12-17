@@ -50,6 +50,7 @@ function accountButton() {
       await fetch('/auth/logout.node.js', { method: 'POST' }).catch(() => {});
       try { sessionStorage.removeItem('rfn.auth');
         sessionStorage.removeItem('rfn.site'); } catch (e) {}
+      try { localStorage.setItem('rfn.session',String(Date.now())); } catch {}
       location.href = '/login.html';
     });
     menu.append(
@@ -119,7 +120,7 @@ const revealObserver = 'IntersectionObserver' in window
 
 export function reveal(nodes, step = 0.06) {
   [...nodes].forEach((node, i) => {
-    if (!revealObserver || reducedMotion.matches) return;
+    if (!revealObserver || reducedMotion.matches || document.body.classList.contains('in-app')) return;
     node.classList.add('reveal');
     node.style.setProperty('--delay', `${Math.min(i, 8) * step}s`);
     revealObserver.observe(node);
@@ -144,11 +145,34 @@ function initSpotlight() {
   }, { passive:true });
 }
 
+let refreshCurrent;
 export function initShell(page, onRefresh) {
+  refreshCurrent = onRefresh;
+  const write = $('.site-header .write-btn');
+  if (write && page !== 'experience') write.href='/editor/';
   document.body.dataset.page = page;
+  if ($('.site-header .header-inner')) {
+    const nav = $('.site-nav');
+    const last = nav.querySelector('[aria-current]');
+    const next = nav.querySelector('[href="/'+(page === 'home' ? 'index' : page)+'.html"]');
+    if (next && last !== next) {
+      const from = last?.getBoundingClientRect();
+      last?.removeAttribute('aria-current');
+      next.setAttribute('aria-current','page');
+      if (from && !reducedMotion.matches) {
+        const to = next.getBoundingClientRect();
+        next.querySelector('.nav-glass').animate([
+          {transform:'translateX('+(from.left-to.left+(from.width-to.width)/2)+'px) scaleX('+from.width/to.width+')'},
+          {transform:'translateX(0) scaleX(1.12) scaleY(.94)',offset:.72},
+          {transform:'none'}
+        ],{duration:340,easing:'cubic-bezier(.2,.75,.24,1)'});
+      }
+    }
+    return;
+  }
   document.body.prepend(el('div', { class: 'ambient', 'aria-hidden': 'true' }));
   const headerNode = $('.site-header');
-  headerNode.replaceChildren(header(page, onRefresh));
+  headerNode.replaceChildren(header(page, () => refreshCurrent()));
   // Share a named title across list/detail navigation, including browser Back.
   const matchTitle = (url) => {
     document.querySelectorAll('[data-transition-title]').forEach(n => { n.style.viewTransitionName=''; delete n.dataset.transitionTitle; });
@@ -185,32 +209,9 @@ export function initShell(page, onRefresh) {
   onScroll();
 }
 
-/** Grid / list toggle remembered per collection. */
-export function layoutToggle(collection) {
-  const key = `robotics-field-notes.layout.${collection.id}`;
-  const buttons = [
-    el('button', { type: 'button', 'data-view': 'grid', 'aria-label': '网格', title:'网格视图' }, svg(icons.grid)),
-    el('button', { type: 'button', 'data-view': 'list', 'aria-label': '列表', title:'列表视图' }, svg(icons.list)),
-  ];
-  const apply = (view) => {
-    collection.dataset.layout = view;
-    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.view === view));
-  };
-  apply(readPreference(key) === 'grid' ? 'grid' : 'list');
-  for (const button of buttons) {
-    button.addEventListener('click', () => {
-      if (collection.dataset.layout === button.dataset.view) return;
-      apply(button.dataset.view);
-      if (!reducedMotion.matches) collection.animate([{opacity:.65,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:250,easing:'ease-out'});
-      savePreference(key, button.dataset.view);
-    });
-  }
-  return el('div', { class: 'segmented', role: 'group', 'aria-label': '排列方式' }, buttons);
-}
-
 export { $$ };
 
-export function initFilterDrawer() {
+export function initFilterDrawer(signal) {
   const toggle = $('.filters-toggle');
   toggle.addEventListener('click', () => {
     const open = $('#filters').dataset.open !== 'true';
@@ -219,5 +220,5 @@ export function initFilterDrawer() {
     toggle.textContent = open ? '查看结果' : '筛选条件';
   });
 
-  addEventListener('keydown', e => { if (e.key === 'Escape' && $('#filters').dataset.open === 'true') toggle.click(); });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && $('#filters').dataset.open === 'true') toggle.click(); }, {signal});
 }

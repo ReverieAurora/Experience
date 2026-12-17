@@ -1,3 +1,5 @@
+import { contentChanged } from '../assets/js/archive.js';
+import { renderEditor } from '../../frontend/workspaces';
 import { includeInlineOption, inlineOptionName, validArticleOption } from '../assets/js/article-options.js';
 // Custom editor — replaces Sveltia CMS.
 // Reads/writes docs/content/** via GitHub REST API; auth via OAuth popup (/oauth/editor/).
@@ -415,7 +417,7 @@ const workspaceIdentity = site => JSON.stringify([site.admin?.login,site.user?.u
 async function refreshEditor() {
   if (!state.index) return init(true);
   if (state.saving) return '正在保存，请稍后刷新';
-  const view = $('#app').firstElementChild;
+  const view = $('.ed-content').firstElementChild;
   const current = () => view.isConnected && !state.saving;
   const site = await refreshSite();
   if (!current()) return;
@@ -977,6 +979,7 @@ function viewEdit() {
         await ensureToken();
         const msg = state.fileSha ? `update: ${title}` : `add: ${title}`;
         const result = await ghWriteFile(state.filePath, content, state.fileSha, msg);
+        contentChanged();
         state.fileSha = result.content.sha;
         state.isNew = false;
         state.dirty = false;
@@ -1027,6 +1030,7 @@ function viewEdit() {
       statusEl.textContent = '\u5220\u9664\u4e2d\u2026'; statusEl.className = 'ed-status';
       setBusy(true);
       await ghDeleteFile(state.filePath, state.fileSha, `delete: ${e.title || state.filePath}`);
+      contentChanged();
       const section = type === 'resource' ? 'resources' : type;
       state.index[section] = state.index[section].filter((item) => `docs/${item.path}` !== state.filePath);
       setBusy(false);
@@ -1388,6 +1392,7 @@ function viewSiteSettings() {
       }
       const text = JSON.stringify(taxo, null, 2);
       const result = await ghWriteFile('docs/content/taxonomy.json', text, fileSha, 'taxonomy: update categories');
+      contentChanged();
       fileSha = state.taxonomySha = result.content.sha;
       state.settingsTaxonomy = JSON.parse(text);
       state.taxonomy = structuredClone(state.settingsTaxonomy);
@@ -1444,14 +1449,15 @@ function simpleStringList(items, onDirty) {
 const CONTENT_SECTIONS = { experience: '经验分享', projects: '项目记录', resources: '资料推荐' };
 
 function workspaceNav() {
-  const sections = Object.entries(CONTENT_SECTIONS).map(([category, label]) =>
-    el('button', { class: 'chip', type: 'button', 'aria-pressed': String(['list', 'edit'].includes(state.view) && state.category === category), onclick() {
-      if (state.view === 'list' && state.category === category) return;
+  const items = Object.entries(CONTENT_SECTIONS).map(([id,label])=>({
+    id,label,count:state.index[id].length,select() {
+      if (state.view === 'list' && state.category === id) return;
       if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
-      navigate({ view: 'list', category });
-    } }, label, el('span', { class: 'count' }, state.index[category].length)));
-  const settings = editorIsAdmin ? el('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.view === 'settings') }, '分类与参数') : null;
-  settings?.addEventListener('click', async () => {
+      navigate({view:'list',category:id});
+    }
+  }));
+  if (editorIsAdmin) items.push({id:'settings',label:'分类与参数',async select(){
+    const settings = $('.ed-nav button:last-child');
     if (state.view === 'settings' || state.saving) return;
     if (state.dirty && !confirm('有未保存的更改，确定放弃？')) return;
     settings.disabled = true;
@@ -1464,12 +1470,12 @@ function workspaceNav() {
     } finally {
       settings.disabled = false;
     }
-  });
-  const submissions = editorIsAdmin ? null : el('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.view === 'submissions'), onclick() {
+  }});
+  else items.push({id:'submissions',label:'我的投稿',select(){
     if (state.view === 'submissions' || (state.dirty && !confirm('有未保存的更改，确定放弃？'))) return;
-    navigate({ view: 'submissions' });
-  } }, '我的投稿');
-  return el('nav', { class: 'chips ed-nav', 'aria-label': '写作后台导航' }, sections, settings, submissions);
+    navigate({ view:'submissions' });
+  }});
+  return items;
 }
 
 function render() {
@@ -1480,7 +1486,8 @@ function render() {
   else if (state.view === 'submissions') mainContent = viewSubmissions();
   else if (state.view === 'settings') mainContent = viewSiteSettings();
   else mainContent = viewList();
-  app.replaceChildren(workspaceNav(), mainContent);
+  const active = ['list','edit'].includes(state.view) ? state.category : state.view;
+  renderEditor(app,workspaceNav(),active,mainContent);
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────

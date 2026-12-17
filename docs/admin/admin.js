@@ -1,4 +1,6 @@
-import { $, el, loadSite, refreshSite, loadIndex, refreshIndex } from '../assets/js/core.js';
+import { mountAdmin } from '../../frontend/workspaces';
+import { loadIndex, refreshIndex } from '../assets/js/archive.js';
+import { $, el, loadSite, refreshSite } from '../assets/js/core.js';
 import { initShell } from '../assets/js/shell.js?v=544ff4c';
 import { initAccounts } from './accounts.js';
 import { initReviews, refreshReviews } from './reviews.js';
@@ -219,31 +221,4 @@ const sections = [
   ['members','成员管理','.account-tools,.account-panel'],
   ['sync','站点同步','.console-grid-single'],
 ];
-const nav = el('nav',{class:'console-nav','aria-label':'后台工作区'});
-const panels = el('div',{class:'console-panels'});
-const workspace = el('div',{class:'console-workspace'},nav,panels);
-for (const [id,label,selector] of sections) {
-  nav.append(el('a',{href:'#'+id},label));
-  const section = el('div',{id},...document.querySelectorAll('#main > '+selector));
-  panels.append(section);
-}
-const reviewLink = nav.querySelector('[href="#reviews"]');
-const reviewCount = panels.querySelector('#review-count');
-const syncReviewCount = () => {
-  const n = Number(reviewCount.textContent);
-  reviewLink.textContent = n ? '投稿审核 · '+n : '投稿审核';
-};
-new MutationObserver(syncReviewCount).observe(reviewCount,{childList:true,subtree:true,characterData:true});
-syncReviewCount();
-nav.append(el('a',{href:'/editor/'},'内容管理 ↗'));
-$('#main').append(workspace);
-function showPanel() {
-  const current = sections.find(([id]) => '#'+id === location.hash)?.[0] || 'overview';
-  for (const panel of panels.children) panel.hidden = panel.id !== current;
-  for (const link of nav.children) {
-    if (link.hash === '#'+current) link.setAttribute('aria-current','page');
-    else link.removeAttribute('aria-current');
-  }
-}
-showPanel();
-addEventListener('hashchange',showPanel);
+mountAdmin(sections);

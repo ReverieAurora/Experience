@@ -4,15 +4,31 @@
   "description": "机你太美 · 经验库（热铁盒适配分支）",
   "type": "module",
   "scripts": {
-    "build": "node tools/build.mjs",
+    "build": "node tools/build.mjs && npm run typecheck",
+    "typecheck": "tsc --noEmit",
     "build:retiehe": "node tools/build-retiehe.mjs",
     "preview": "node tools/serve.mjs",
-    "test:retiehe": "node --test tools/test-retiehe.mjs && node tools/test-review-preview.mjs"
+    "test:retiehe": "npm run typecheck && node --test tools/test-retiehe.mjs && node tools/test-review-preview.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "@ui-sdk/core": "^0.1.0-beta.13",
+    "@ui-sdk/react": "^0.1.0-beta.13",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8"
   }
 }

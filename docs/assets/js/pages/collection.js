@@ -1,17 +1,21 @@
+import { refreshIndex } from '../archive.js';
+import { initLayout } from '../../../../frontend/controls';
 // Projects and resources: filterable card collections.
-import { $, el, loadIndex, refreshIndex, loadError, recordUrl, safeHttps } from '../core.js';
-import { initShell, initFilterDrawer, layoutToggle, reveal } from '../shell.js?v=544ff4c';
+import { $, el, loadError, recordUrl, safeHttps } from '../core.js';
+import { initShell, initFilterDrawer, reveal } from '../shell.js';
 
+export async function mount({signal, index: initial, saved}) {
 const kind = document.body.dataset.collection;
 initShell(kind,async () => {
-  renderCollection(await refreshIndex(),true);
+  const fresh = await refreshIndex();
+  if (!signal.aborted) renderCollection(fresh,true);
   return kind === 'projects' ? '项目记录已更新' : '资料推荐已更新';
 });
-initFilterDrawer();
+initFilterDrawer(signal);
 
 const cards = $('#cards');
 cards.id = kind === 'projects' ? 'project-list' : 'resource-list';
-$('#layout').replaceChildren(layoutToggle(cards));
+initLayout(cards);
 
 function projectCard(project) {
   const links = [];
@@ -90,7 +94,8 @@ function renderCollection(index,refreshing = false) {
     if (order !== 'recent') p.set('order',order);
     if (activeFacet) p.set('filter', activeFacet);
     for (const t of activeTags) p.append('tag', t);
-    history.replaceState(null, '', p.size ? `?${p}` : location.pathname);
+    history.replaceState(history.state, '', p.size ? '?'+p : location.pathname);
+    saved.search=location.search;
   }
 
   function renderFacets() {
@@ -159,6 +164,8 @@ function renderCollection(index,refreshing = false) {
   refreshing = false;
 }
 
-try { renderCollection(await loadIndex()); } catch {
+try { renderCollection(initial); } catch {
   cards.replaceChildren(el('p', { class: 'state' }, loadError));
+}
+
 }

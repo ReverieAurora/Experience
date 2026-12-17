@@ -1,14 +1,18 @@
-import { $, el, category as findCategory, loadIndex, refreshIndex, loadError, evidenceName, rangeTagMap, terms, reducedMotion, categoryToggle } from '../core.js';
-import { initShell, initFilterDrawer, layoutToggle } from '../shell.js?v=544ff4c';
+import { refreshIndex } from '../archive.js';
+import { initLayout } from '../../../../frontend/controls';
+import { $, el, category as findCategory, loadError, evidenceName, rangeTagMap, terms, reducedMotion, categoryToggle } from '../core.js';
+import { initShell, initFilterDrawer } from '../shell.js';
 import { entryRow } from '../entries.js';
 
 import { counts as loadCounts } from '../reactions.js';
 
+export async function mount({signal, index: initial, saved}) {
 initShell('experience',async () => {
   const [fresh, scores] = await Promise.all([
     refreshIndex(),
     (sortId === 'throws' || $('#results [data-score]')) ? loadCounts(true).catch(()=>null) : null,
   ]);
+  if (signal.aborted) return;
   if (scores) throwCounts = scores;
   const query = state ? serialize(state) : location.search;
   index = fresh;
@@ -88,7 +92,12 @@ function serialize(s) {
 function commit(push = false) {
   const query = serialize(state);
   const url = `./experience.html${query ? `?${query}` : ''}`;
-  history[push ? 'pushState' : 'replaceState'](null, '', url);
+  if (signal.aborted) return;
+  if (push) return saved.push(url);
+  else {
+    history.replaceState(history.state, '', url);
+    saved.search = location.search;
+  }
   render();
 }
 
@@ -359,7 +368,7 @@ function buildSortControl() {
         status.textContent = '正在读取次数…';
         try {
           const counts = await loadCounts();
-          if (request !== sortRequest) return;
+          if (signal.aborted || request !== sortRequest) return;
           if (!counts) throw new Error();
           throwCounts = counts;
           status.textContent = '';
@@ -408,6 +417,7 @@ function activePills() {
 }
 
 function render(reorder = false) {
+  if (signal.aborted) return;
   if (!reorder) cancelAnimationFrame(sortFrame);
   const cat = findCategory(index, state.category);
   const key = `${state.experienceType}|${state.category}|${state.group}`;
@@ -461,7 +471,7 @@ function render(reorder = false) {
       });
     };
     if (list.some(entry => entry.experienceType === 'pitfall')) {
-      loadCounts().then(values => { throwCounts = values; updateScores(); }).catch(() => {});
+      loadCounts().then(values => { if (signal.aborted) return; throwCounts = values; updateScores(); }).catch(() => {});
     }
     if (!reducedMotion.matches && !reorder) results.animate([{opacity:.48},{opacity:1}],180);
     const moves = positions.size ? [...results.children].map(row => [row,positions.get(row.dataset.id)-row.getBoundingClientRect().top]) : [];
@@ -483,39 +493,34 @@ function render(reorder = false) {
 }
 
 // ---------- boot ----------
-initFilterDrawer();
-$('#layout').append(layoutToggle($('#results')));
-$('#results').addEventListener('click', e => {
-  try {
-    if (e.target.closest('.entry')) sessionStorage.setItem('rfn.return',JSON.stringify({back:serialize(state),top:scrollY,sortId,opened:[...expandedExperienceNav]}));
-  } catch {}
-});
+initFilterDrawer(signal);
+initLayout($('#results'));
 // 排序控件挂在结果数旁边
 const sortHost = $('#sort-bar');
 
 
 try {
-  index = await loadIndex();
+  index = initial;
   state = parse(location.search);
-  let restore;
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('rfn.return'));
-    if (saved?.back === serialize(state) && document.referrer.includes('/record.html')) {
-      restore = saved;
-      saved.opened.forEach(k => expandedExperienceNav.add(k));
-      sortId = saved.sortId;
-      if (sortId === 'throws') throwCounts = await loadCounts().catch(() => ({}));
-    }
-    sessionStorage.removeItem('rfn.return');
-  } catch {}
-  history.replaceState(null, '', `./experience.html${serialize(state) ? `?${serialize(state)}` : ''}`);
-  render();
-  if (restore) requestAnimationFrame(() => scrollTo(0,restore.top));
-  addEventListener('pageshow',ev => {
-    if (ev.persisted) loadCounts().then(c => { throwCounts = c; render(); }).catch(()=>{});
+  const snapshot = saved.filters;
+  if (snapshot) {
+    snapshot.opened.forEach(k => expandedExperienceNav.add(k));
+    sortId = snapshot.sortId;
+  }
+  signal.addEventListener('abort', () => {
+    clearTimeout(debounce);
+    cancelAnimationFrame(sortFrame);
+    const query=serialize(state);
+    saved.search=query?'?'+query:'';
+    saved.filters = {sortId,opened:[...expandedExperienceNav]};
   });
-  addEventListener('popstate', () => { state = parse(location.search); scopeKey = ''; render(); });
+  if (sortId === 'throws') throwCounts = await loadCounts().catch(() => ({}));
+  if (signal.aborted) return;
+  history.replaceState(history.state, '', `./experience.html${serialize(state) ? `?${serialize(state)}` : ''}`);
+  render();
 } catch {
   $('#results-count').textContent = '';
   $('#results').replaceChildren(el('div', { class: 'state' }, el('strong', {}, '读取失败'), loadError));
+}
+
 }

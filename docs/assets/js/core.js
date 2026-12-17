@@ -108,41 +108,6 @@ export function savePreference(key, value) {
   try { localStorage.setItem(key, value); } catch { /* still usable without storage */ }
 }
 
-let indexPromise;
-export async function refreshIndex() {
-  const fresh = await requestIndex();
-  indexPromise = Promise.resolve(fresh);
-  document.dispatchEvent(new Event('archive-updated'));
-  return fresh;
-}
-
-export function loadIndex() {
-  indexPromise ||= requestIndex(window.__rfnIndexRequest).catch(error => {
-    indexPromise = null;
-    throw error;
-  });
-  window.__rfnIndexRequest = null;
-  return indexPromise;
-}
-
-function requestIndex(preload) {
-  return (preload || fetch('/data/index.node.js', {
-    cache:'no-store', signal:AbortSignal.timeout(15000)
-  }))
-    .then((response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    })
-    .then((index) => {
-      if (!Array.isArray(index.experience) || !index.taxonomy) throw new TypeError('索引格式不正确');
-      // Stable display numbers: order of publication, oldest = 1.
-      [...index.experience].sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.id.localeCompare(b.id))
-        .forEach((entry, i) => { entry.no = i + 1; });
-      index.byId = new Map([...index.experience, ...index.projects].map((entry) => [entry.id, entry]));
-      return index;
-    });
-}
-
 let sitePromise;
 export function loadSite() {
   if (sitePromise) return sitePromise;

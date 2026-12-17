@@ -4,7 +4,7 @@ const origin = new URL(process.env.SITE_ORIGIN);
 const files = [
   ['/assets/js/reactions.js', 'rfn.throws.'],
   ['/assets/js/pitfall.js', 'lastLaunch'],
-  ['/assets/js/pages/experience.js', 'loadCounts'],
+  ['/assets/browse.js', 'rfn.throws.'],
   ['/editor/app.js', 'experience-dialog'],
   ['/editor/vendor/vditor/dist/js/i18n/zh_CN.js', 'VditorI18n'],
   ['/editor/editor.css', '.writing-head'],
@@ -201,6 +201,28 @@ async function checkBrowser() {
             return q('.template-dialog select').options[1].textContent;
           }.toString() + ')()'});
           assert.equal(templates.result?.value,'Test template',templates.exceptionDetails?.exception?.description);
+        }
+        if (path === '/resources.html') {
+          const navigation = await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:'(' + async function checkNavigation() {
+            const header=document.querySelector('.site-header .header-inner');
+            const requests=()=>performance.getEntriesByType('resource').filter(r=>r.name.includes('/data/index.node.js')).length;
+            const before=requests();
+            for (const name of ['projects','experience','resources']) {
+              document.querySelector('.site-nav a[href="/'+name+'.html"]').click();
+              for (let i=0;i<120;i++) {
+                if (document.body.dataset.page===name && document.querySelector('#layout [role=radio]') && !document.querySelector('#main[aria-busy]')) break;
+                await new Promise(resolve=>setTimeout(resolve,30));
+              }
+              if (document.body.dataset.page!==name || !header.isConnected) return 'navigation failed: '+name;
+              if (document.querySelectorAll('.search-dialog').length!==1) return 'duplicate search';
+            }
+            const grid=document.querySelector('#layout [aria-label="网格"]');
+            grid.click();
+            await new Promise(resolve=>setTimeout(resolve,100));
+            if (!document.querySelector('#resource-list[data-layout=grid]')) return 'grid toggle failed';
+            return requests()-before;
+          }.toString() + ')()'});
+          assert.equal(navigation.result?.value,0,navigation.exceptionDetails?.exception?.description || 'section switches should reuse the index');
         }
         if (path === '/admin/') {
           const check = await command('Runtime.evaluate',{expression:"['overview','reviews','members','content','sync'].every(id=>document.querySelector('#'+id+' .panel, #'+id+' .console-form'))"});

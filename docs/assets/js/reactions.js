@@ -119,8 +119,9 @@ ready.then(() => {
     if (ev.key?.startsWith(prefix+'batch.') && (!ev.oldValue || !ev.newValue)) schedule();
   });
 });
-export async function counter(id, display) {
+export async function counter(id, display, signal) {
   await ready;
+  signal?.throwIfAborted();
   subscribers.set(id,display);
   function refresh() {
     request(url(id)).then(data => confirmed(id,data.count)).catch(() => display(null,'暂时无法读取次数'));
@@ -137,11 +138,15 @@ export async function counter(id, display) {
     write(keyFor(b),b);
     send(b);
   }
-  addEventListener('pagehide',flush);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  signal?.addEventListener('abort', () => {
+    if (subscribers.get(id) === display) subscribers.delete(id);
+    flush();
+  });
+  addEventListener('pagehide',flush,{signal});
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); },{signal});
   addEventListener('storage',e => {
     if (e.key?.startsWith(prefix + 'batch.') && !e.newValue && JSON.parse(e.oldValue)?.id === id) refresh();
-  });
+  },{signal});
   return () => {
     if (active && Date.now() >= active.due) flush();
     if (!active) {

@@ -1,10 +1,12 @@
-import { $, el, loadIndex, refreshIndex, loadError, pad, reducedMotion } from '../core.js';
-import { initShell, reveal } from '../shell.js?v=544ff4c';
+import { refreshIndex } from '../archive.js';
+import { $, el, loadError, pad, reducedMotion } from '../core.js';
+import { initShell, reveal } from '../shell.js';
 import { entryRow } from '../entries.js';
 
+export async function mount({signal, index: initial, saved}) {
 initShell('home',async () => {
   const index = await refreshIndex();
-  renderHome(index,true);
+  if (!signal.aborted) renderHome(index,true);
   return '首页已更新';
 });
 
@@ -13,7 +15,7 @@ const hero = $('.hero');
 if (!reducedMotion.matches && matchMedia('(pointer: fine)').matches) {
   let tx = 0.7, ty = 0.4, x = tx, y = ty, frame = 0;
   const tick = () => {
-    if (document.hidden || reducedMotion.matches) { frame = 0; return; }
+    if (signal.aborted || document.hidden || reducedMotion.matches) { frame = 0; return; }
     hero.style.setProperty('--drift-x', ((x - .7)*14).toFixed(1)+'px');
     hero.style.setProperty('--drift-y', ((y - .4)*10).toFixed(1)+'px');
     x += (tx - x) * 0.06;
@@ -79,14 +81,17 @@ function renderHome(index,refreshing = false) {
   if (!refreshing) reveal(recent);
   if (recent.some(row => row.querySelector('[data-score]'))) {
     import('../reactions.js').then(m=>m.counts(refreshing)).then(values=>{
+      if (signal.aborted) return;
       document.querySelectorAll('[data-score]').forEach(node=>{ node.textContent = '💩 '+(values[node.dataset.score] || 0); });
     }).catch(()=>{});
   }
 }
 
-try { renderHome(await loadIndex()); } catch {
+try { renderHome(initial); } catch {
   $('#tiles').replaceChildren(el('p', { class: 'state' }, loadError));
   $('#recent').replaceChildren();
 }
 
 reveal(document.querySelectorAll('.section-head, .stat-row, .step, .cta-band'));
+
+}

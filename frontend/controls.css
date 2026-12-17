@@ -1,0 +1,10 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./glass/glass-tabs.tsx";
+@custom-variant dark (&:where([data-theme=night], [data-theme=night] *));
+#layout .layout-tabs { background:var(--glass-solid); box-shadow:var(--glass-inset),var(--glass-shadow); }
+.layout-tabs [role=radio] { border:0; background:none; width:38px; height:34px; padding:0; color:var(--muted); }
+.layout-tabs [aria-checked=true] { color:var(--ink) }
+.layout-tabs svg { width:16px; height:16px }
+.selected-lens { background:var(--lg-dim); box-shadow:var(--glass-inset); }
+@media (pointer:coarse){.layout-tabs [role=radio]{width:44px;height:40px}}

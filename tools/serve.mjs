@@ -1,4 +1,4 @@
-// Local preview server. Zero dependencies.
+// Local preview server. Uses the same bundles as production.
 // Usage: node tools/serve.mjs [port]
 // Only listens on loopback. Preview edits live in memory until the process exits.
 import { createHash, randomUUID } from 'node:crypto';
@@ -7,7 +7,8 @@ import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, relative, sep } from 'node:path';
 import { validArticleOption } from '../docs/assets/js/article-options.js';
 import { buildIndex, docsRoot, listJson } from './build.mjs';
-import { build as esbuild } from 'esbuild';
+import { frontend } from './frontend.mjs';
+const scripts = await frontend();
 
 const site = JSON.parse(await readFile(join(docsRoot, 'site.json'), 'utf8'));
 const base = site.basePath || '/';
@@ -259,9 +260,8 @@ createServer(async (request, response) => {
       if (!admin) return sendJson(response, { error: '本地预览管理员未登录。' }, 401);
       return sendJson(response, { commits: [], workflow_runs: [], errors: {} });
     }
-    if (path === 'admin/admin-bundle.node.js') {
-      const bundle = await esbuild({ entryPoints: [join(docsRoot, 'admin/admin.js')], bundle: true, write: false, platform: 'browser', format: 'iife', target: 'es2020', minify: true, legalComments: 'none' });
-      return response.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(bundle.outputFiles[0].text);
+    if (scripts.has(path)) {
+      return response.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(scripts.get(path));
     }
     if (path === 'oauth/member/start.node.js') return response.writeHead(302, { location: url.searchParams.get('next') || '/' }).end();
     if (path === 'oauth/admin/start.node.js') return response.writeHead(302, { location: url.searchParams.get('next') || '/admin/' }).end();

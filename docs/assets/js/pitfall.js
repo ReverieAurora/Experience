@@ -1,6 +1,7 @@
 import { counter } from './reactions.js';
 
-export async function mountReaction(article, id) {
+export async function mountReaction(article, id, signal) {
+  signal.throwIfAborted();
   const host = document.createElement('div');
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
@@ -227,6 +228,7 @@ export async function mountReaction(article, id) {
 <div id="stage" aria-hidden="true"></div>
 <span role="status"></span>`;
   document.body.append(host);
+  signal.addEventListener('abort',()=>host.remove());
   const NS = 'http://www.w3.org/2000/svg';
   const stage = root.getElementById('stage');
   const btn = root.getElementById('poopBtn');
@@ -413,8 +415,8 @@ export async function mountReaction(article, id) {
     pointer = event;
     if (gazeFrame || performance.now() < watching) return;
     gazeFrame = requestAnimationFrame(() => { gazeFrame = 0; if (pointer) look(pointer); });
-  }, {passive:true});
-  document.documentElement.addEventListener('pointerleave', rest);
+  }, {passive:true,signal});
+  document.documentElement.addEventListener('pointerleave', rest, {signal});
 
   const status = root.querySelector('[role=status]');
   const increment = await counter(id,(value,message) => {
@@ -423,7 +425,7 @@ export async function mountReaction(article, id) {
       btn.setAttribute('aria-label','扔大便，已投掷 ' + value + ' 次');
     }
     if (message !== undefined) status.textContent = message;
-  });
+  },signal);
   btn.addEventListener('click', () => {
     increment();
     const now = performance.now();

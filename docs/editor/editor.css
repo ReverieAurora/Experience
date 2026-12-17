@@ -249,7 +249,8 @@ body .template-dialog .tpl-card:active { transform:scale(.975); transition-durat
 }
 .library details[open] summary,.writing summary { margin-bottom:16px }
 .library-tools { display:flex; gap:12px; margin-bottom:20px }
-.library-tools select { width:auto }
+.library-tools .input { min-width:0; flex:1 }
+.library-tools select { width:auto; flex:none; white-space:nowrap }
 .library .ed-list { margin-top:16px }
 .library .ed-item { padding:20px 12px }
 .library .ed-item p { overflow-wrap:anywhere }

@@ -1,5 +1,7 @@
+import { contentChanged } from '../assets/js/archive.js';
+import { loadIndex } from '../assets/js/archive.js';
 import { inlineOptionName } from '../assets/js/article-options.js';
-import { $, el, loadIndex } from '../assets/js/core.js';
+import { $, el } from '../assets/js/core.js';
 
 const TOKEN_KEY = 'rfn.gh_token';
 let _token = '';
@@ -142,6 +144,7 @@ export function initReviews({ localPreview = false }) {
       error.textContent = '';
       try {
         const result = await resolveItem(item, status, await getDetails());
+        if (result.submission?.status === 'approved') contentChanged();
         await load();
         if (result.submission?.status === 'conflict') {
           container.prepend(el('p', { class: 'review-error', role: 'status' }, result.submission.reviewNote));

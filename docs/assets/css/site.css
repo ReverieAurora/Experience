@@ -1080,3 +1080,17 @@ body .article-aside { padding:20px }
   70% { transform:scale(.94,1.06) }
 }
 @media(prefers-reduced-motion:reduce) { .moving-glass { display:none } }
+
+/* Keep content readable while the persistent selection moves. */
+main#main:focus { outline:none }
+.in-app #main .rise > * { animation:none }
+.reading-progress[hidden] { display:none }
+#main[aria-busy=true] { cursor:progress }
+#main .state[role=alert] { padding-block:clamp(48px,16vh,160px) }
+#main .state[role=alert] button { margin-top:16px }
+@media (prefers-reduced-motion:no-preference) {
+  .in-app #main > :is(.browse,.hero,#article), .console-panels > div:not([hidden]) {
+    animation:workspace-enter .17s var(--ease) both;
+  }
+  @keyframes workspace-enter { from { opacity:.78; translate:0 3px } }
+}
